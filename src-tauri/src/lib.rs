@@ -77,7 +77,11 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
+            // Las compilaciones de depuración (npm run tauri dev) usan una base aparte, para que
+            // las pruebas —propias o de agentes— nunca toquen las notas reales (ver AGENTS.md).
             let dir = app.path().app_data_dir()?;
+            #[cfg(debug_assertions)]
+            let dir = dir.join("dev");
             std::fs::create_dir_all(&dir)?;
             let store = Store::open(&dir.join("notes.db"))?;
             store.purge_trash(model::now_ms())?;
