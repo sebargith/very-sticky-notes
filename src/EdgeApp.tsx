@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, noteTitle, type Note, type Section } from "./api";
+import { api, noteTitle, sortNotes, type Note, type Section } from "./api";
+import { EdgeEditor } from "./EdgeEditor";
 import { notifyChanged, onChanged, onEvent } from "./sync";
 
 const OPEN_DELAY_MS = 150;
@@ -14,7 +15,10 @@ export function EdgeApp() {
   const [notes, setNotes] = useState<Note[]>([]);
   const [sections, setSections] = useState<Section[]>([]);
   const [text, setText] = useState("");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [focusNew, setFocusNew] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
   const timers = useRef<{ open?: number; close?: number }>({});
   const state = useRef({ expanded: false, pinned: false, capturing: false, text: "" });
   state.current.pinned = pinned;
@@ -57,11 +61,17 @@ export function EdgeApp() {
       void load();
       window.setTimeout(() => inputRef.current?.focus(), 50);
     });
+    // Al pasar a otra aplicación (clic fuera), la pestaña se pliega salvo que esté fijada.
+    const onBlur = () => {
+      if (!state.current.pinned) void collapse();
+    };
+    window.addEventListener("blur", onBlur);
     return () => {
       offChanged();
       offCapture();
+      window.removeEventListener("blur", onBlur);
     };
-  }, [load]);
+  }, [load, collapse]);
 
   const onEnter = () => {
     window.clearTimeout(timers.current.close);
@@ -72,7 +82,11 @@ export function EdgeApp() {
     window.clearTimeout(timers.current.open);
     timers.current.close = window.setTimeout(() => {
       const s = state.current;
-      const typing = document.activeElement === inputRef.current && s.text.trim() !== "";
+      // Si estás escribiendo en la pestaña, no se pliega al salir el mouse (sí al hacer clic en otra app).
+      const a = document.activeElement;
+      const typing =
+        !!a && !!panelRef.current?.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) &&
+        (a !== inputRef.current || s.text.trim() !== "");
       if (s.pinned || s.capturing || typing) return;
       void collapse();
     }, CLOSE_DELAY_MS);
@@ -109,10 +123,26 @@ export function EdgeApp() {
     }
   };
 
-  const open = (id: string) => {
+  const openBig = (id: string) => {
     void invoke("show_main", { noteId: id }).catch(() => {});
     void collapse();
   };
+
+  const newNote = async () => {
+    try {
+      const sectionId = sections.some((s) => s.id === tab) ? tab : null;
+      let n = await api.createNote(sectionId);
+      if (tab === "pinned") n = await api.saveNote({ ...n, pinned: true });
+      setNotes((ns) => sortNotes([n, ...ns]));
+      notifyChanged("edge");
+      setFocusNew(n.id);
+      setEditingId(n.id);
+    } catch {
+      // Se puede reintentar.
+    }
+  };
+
+  const editing = editingId ? notes.find((n) => n.id === editingId) : undefined;
 
   return (
     <div className="edge-root" onMouseEnter={onEnter} onMouseLeave={onLeave}>
@@ -124,10 +154,17 @@ export function EdgeApp() {
         </div>
       ) : (
         <div className="epw hs">
-          <div className="epanel">
+          <div className="epanel" ref={panelRef}>
             <nav className="vt">
               {tabs.map((t) => (
-                <button key={t.key} className={t.key === current.key ? "on" : undefined} onClick={() => setTab(t.key)}>
+                <button
+                  key={t.key}
+                  className={t.key === current.key ? "on" : undefined}
+                  onClick={() => {
+                    setTab(t.key);
+                    setEditingId(null);
+                  }}
+                >
                   {t.label}
                 </button>
               ))}
@@ -136,20 +173,39 @@ export function EdgeApp() {
               <div className="top">
                 <b>{current.label}</b>
                 <span>{list.length}</span>
+                <button className="pin cs" title="Nota nueva en esta pestaña" onClick={() => void newNote()}>
+                  + nueva
+                </button>
                 <button
                   className={`pin cs${pinned ? " on" : ""}`}
-                  title={pinned ? "Soltar: se plegará al salir" : "Fijar abierta"}
+                  title={pinned ? "Soltar: se plegará al salir" : "Dejar abierta"}
                   onClick={() => setPinned(!pinned)}
                 >
-                  {pinned ? "fijada" : "fijar"}
+                  {pinned ? "abierta" : "dejar abierta"}
                 </button>
               </div>
+              {editing ? (
+                <EdgeEditor
+                  key={editing.id}
+                  note={editing}
+                  sections={sections}
+                  autoFocus={editing.id === focusNew}
+                  onBack={() => setEditingId(null)}
+                  onSaved={(n) => setNotes((ns) => sortNotes(ns.map((x) => (x.id === n.id ? n : x))))}
+                  onTrashed={(id) => {
+                    setNotes((ns) => ns.filter((x) => x.id !== id));
+                    setEditingId(null);
+                  }}
+                  onOpenBig={openBig}
+                />
+              ) : (
+              <>
               <div className="minis">
                 {list.length === 0 && <p className="none">No hay notas aquí.</p>}
                 {list.map((n) => {
                   const done = n.checklist.filter((i) => i.done).length;
                   return (
-                    <button key={n.id} className={`mini hs c-${n.color}`} onClick={() => open(n.id)}>
+                    <button key={n.id} className={`mini hs c-${n.color}`} onClick={() => setEditingId(n.id)} title="Editar aquí">
                       <div className="in leaf">
                         {noteTitle(n)}
                         <small>
@@ -172,6 +228,8 @@ export function EdgeApp() {
                   if (e.key === "Escape") void collapse();
                 }}
               />
+              </>
+              )}
             </div>
           </div>
         </div>

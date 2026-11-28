@@ -853,3 +853,104 @@ html.edge body {
   background: var(--paper2);
   outline: none;
 }
+.edge-root .top .pin + .pin {
+  margin-left: 0;
+}
+
+/* Editor compacto dentro de la pestaña */
+.edge-root .ee {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.edge-root .ee-bar,
+.edge-root .ee-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.edge-root .ee-bar button,
+.edge-root .ee-foot button.trash,
+.edge-root .ee-foot select,
+.edge-root .ee-add {
+  padding: 3px 9px;
+  border: 1px solid var(--line);
+  background: var(--paper2);
+  font-size: 11px;
+}
+
+.edge-root .ee-bar .on {
+  background: var(--top);
+  color: var(--soft);
+  border-color: var(--top);
+}
+
+.edge-root .ee-bar .sp,
+.edge-root .ee-foot .swatches {
+  flex: 1;
+}
+
+.edge-root .ee-foot select {
+  max-width: 96px;
+  outline: none;
+}
+
+.edge-root .ee-foot .swatch {
+  width: 13px;
+  height: 13px;
+}
+
+.edge-root .ee-foot .trash {
+  color: #a3352c;
+}
+
+.edge-root .ee-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  background: var(--paper2);
+  border: var(--bw) solid var(--ink);
+  border-radius: var(--leaf);
+  padding: 10px 12px;
+}
+
+.edge-root .ee-title {
+  width: 100%;
+  border: 0;
+  outline: none;
+  background: transparent;
+  font: 20px/1.2 var(--f-title);
+  color: var(--ink);
+}
+
+.edge-root .ee .rule {
+  width: 70px;
+  height: 2px;
+  margin: 6px 0 8px;
+}
+
+.edge-root .ee-body {
+  display: block;
+  width: 100%;
+  min-height: 48px;
+  border: 0;
+  outline: none;
+  resize: none;
+  background: transparent;
+  font: 14px/1.5 var(--f-body);
+  color: var(--ink);
+}
+
+.edge-root .ee-list {
+  font-size: 14px;
+  margin-top: 6px;
+}
+
+.edge-root .ee-add {
+  margin-top: 8px;
+  color: var(--ink2);
+}
