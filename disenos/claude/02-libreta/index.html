@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Libreta — Very Sticky Notes</title>
+<style>
+  :root {
+    --paper: #f5efe1;
+    --paper-edge: #e6dcc6;
+    --rule: #c9d7e6;
+    --margin: #d9867a;
+    --ink: #1f2a3a;
+    --ink-soft: #6a7383;
+    --ribbon: #a3312a;
+    --hl-yellow: #f6dc4f;
+    --hl-pink: #f4a0bd;
+    --hl-blue: #94c6ea;
+    --hl-green: #a8d98a;
+    --hl-orange: #f5b26b;
+    --hl-purple: #c5a7ea;
+    --serif: "Sitka Text", "Cambria", "Georgia", serif;
+    --mono: "Cascadia Mono", "Consolas", monospace;
+    --line: 30px;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 40px; background: #24303d; font-family: var(--serif); color: var(--ink); display: flex; gap: 56px; flex-wrap: wrap; align-items: flex-start; }
+  .caption { font-family: var(--mono); color: #9fb0c2; font-size: 12px; margin: 0 0 10px; }
+
+  .window { width: 1100px; height: 700px; position: relative; display: flex; background: var(--paper); border-radius: 4px 10px 10px 4px; box-shadow: 0 24px 60px rgb(0 0 0 / 45%); }
+  .window::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 18px; background: repeating-linear-gradient(#2c2c2c 0 6px, transparent 6px 22px); background-position: 6px 14px; background-size: 6px 22px; background-repeat: repeat-y; opacity: .65; border-radius: 4px 0 0 4px; }
+
+  .page { flex: 1; position: relative; padding: 0 70px 0 150px; overflow: hidden;
+    background-image: linear-gradient(90deg, transparent 128px, var(--margin) 128px 129.5px, transparent 129.5px), repeating-linear-gradient(transparent 0 calc(var(--line) - 1px), var(--rule) calc(var(--line) - 1px) var(--line));
+    background-position: 0 0, 0 14px; }
+  .head { height: 74px; display: flex; align-items: flex-end; justify-content: space-between; padding-bottom: 8px; }
+  .head h1 { font-family: var(--serif); font-weight: 400; font-size: 30px; margin: 0; letter-spacing: -.01em; }
+  .head h1 small { font-family: var(--mono); font-size: 12px; color: var(--ink-soft); margin-left: 12px; letter-spacing: 0; }
+  .head .date { font-family: var(--mono); font-size: 12px; color: var(--ink-soft); }
+
+  .cmd { display: flex; align-items: center; height: var(--line); margin: 0 0 var(--line); font-family: var(--mono); font-size: 14px; color: var(--ink-soft); }
+  .cmd b { color: var(--ribbon); font-weight: 400; margin-right: 10px; }
+  .cmd .caret { width: 8px; height: 17px; background: var(--ink); margin-left: 2px; animation: blink 1.1s steps(1) infinite; }
+  .cmd .keys { margin-left: auto; font-size: 11px; }
+  .cmd kbd { font-family: var(--mono); border: 1px solid #c9bfa8; border-radius: 3px; padding: 0 4px; margin: 0 2px; }
+  @keyframes blink { 50% { opacity: 0; } }
+
+  .entries { columns: 2; column-gap: 140px; }
+  .entries .entry .gut { left: -118px; width: 100px; }
+  .entry { break-inside: avoid; position: relative; margin: 0 0 var(--line); line-height: var(--line); font-size: 17px; }
+  .entry .gut { position: absolute; left: -128px; width: 108px; text-align: right; font-family: var(--mono); font-size: 11px; color: var(--ink-soft); line-height: var(--line); }
+  .entry .gut .star { color: var(--ribbon); font-size: 13px; }
+  .hl { padding: 1px 3px; margin: 0 -3px; border-radius: 2px; background: linear-gradient(100deg, transparent 0 1%, var(--c) 2% 97%, transparent 99%); background-size: 100% 70%; background-repeat: no-repeat; background-position: 0 70%; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+  .c-yellow { --c: color-mix(in srgb, var(--hl-yellow) 70%, transparent); }
+  .c-pink { --c: color-mix(in srgb, var(--hl-pink) 70%, transparent); }
+  .c-blue { --c: color-mix(in srgb, var(--hl-blue) 70%, transparent); }
+  .c-green { --c: color-mix(in srgb, var(--hl-green) 70%, transparent); }
+  .c-orange { --c: color-mix(in srgb, var(--hl-orange) 70%, transparent); }
+  .c-purple { --c: color-mix(in srgb, var(--hl-purple) 70%, transparent); }
+  .check { list-style: none; margin: 0; padding: 0; font-size: 16px; }
+  .check li::before { content: "[ ]"; font-family: var(--mono); font-size: 13px; color: var(--ink-soft); margin-right: 10px; }
+  .check li.done { color: var(--ink-soft); text-decoration: line-through; text-decoration-color: var(--ribbon); }
+  .check li.done::before { content: "[x]"; color: var(--ribbon); }
+  .tag { font-family: var(--mono); font-size: 11px; color: var(--ink-soft); margin-left: 6px; }
+
+  /* índice con pestañas al canto */
+  .thumbs { position: absolute; right: -26px; top: 70px; display: flex; flex-direction: column; gap: 6px; }
+  .thumb { width: 92px; padding: 7px 10px 7px 14px; border-radius: 0 6px 6px 0; background: var(--paper-edge); font-family: var(--mono); font-size: 12px; color: var(--ink-soft); box-shadow: 2px 1px 3px rgb(0 0 0 / 20%); text-align: right; }
+  .thumb.on { background: var(--paper); color: var(--ink); width: 104px; }
+  .thumb.trash { margin-top: 26px; background: #d6ccb6; }
+  .thumb.add { background: transparent; box-shadow: none; border: 1px dashed #8798aa; color: #a9b7c6; }
+
+  .ribbon { position: absolute; top: -6px; right: 220px; width: 22px; height: 110px; background: var(--ribbon); clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 86%, 0 100%); box-shadow: 0 2px 3px rgb(0 0 0 / 20%); }
+
+  /* pestaña del borde = cinta marcapáginas */
+  .edge-demo { display: flex; gap: 40px; }
+  .screen { position: relative; width: 420px; height: 600px; background: #4b5662; border-radius: 6px; overflow: hidden; }
+  .screen::before { content: "otra aplicación"; position: absolute; left: 22px; top: 18px; color: #c6ccd3; font-family: var(--mono); font-size: 12px; }
+  .bm { position: absolute; right: 0; top: 160px; width: 16px; height: 80px; background: var(--ribbon); clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, 30% 50%); display: flex; align-items: center; justify-content: flex-end; padding-right: 3px; color: #fbe9e4; font-family: var(--mono); font-size: 12px; }
+  .panel { position: absolute; right: 0; top: 40px; width: 360px; height: 520px; background: var(--paper); border-radius: 6px 0 0 6px; box-shadow: -10px 12px 30px rgb(0 0 0 / 45%); padding: 0 22px 0 64px;
+    background-image: linear-gradient(90deg, transparent 46px, var(--margin) 46px 47.5px, transparent 47.5px), repeating-linear-gradient(transparent 0 calc(var(--line) - 1px), var(--rule) calc(var(--line) - 1px) var(--line)); background-position: 0 0, 0 14px; }
+  .panel .entry .gut { left: -58px; width: 44px; }
+  .panel .ptop { height: 60px; display: flex; align-items: flex-end; justify-content: space-between; padding-bottom: 6px; font-family: var(--mono); font-size: 12px; color: var(--ink-soft); }
+  .panel .ptop b { font-family: var(--serif); font-weight: 400; font-size: 20px; color: var(--ink); }
+  .panel .ribbon { right: 24px; height: 70px; width: 16px; }
+</style>
+</head>
+<body>
+
+<div>
+  <p class="caption">// ventana principal — vista Todas</p>
+  <div class="window">
+    <div class="page">
+      <div class="ribbon"></div>
+      <div class="head">
+        <h1>Todas <small>8 notas · 3 secciones</small></h1>
+        <span class="date">jueves 27 nov</span>
+      </div>
+      <div class="cmd"><b>›</b>escribe y pulsa Enter para anotar<span class="caret"></span>
+        <span class="keys"><kbd>Ctrl K</kbd> buscar · <kbd>#</kbd> sección · <kbd>!</kbd> fijar</span>
+      </div>
+
+      <div class="entries">
+        <div class="entry"><div class="gut"><span class="star">★</span> trabajo</div>
+          <span class="hl c-yellow">Entregar informe trimestral el viernes</span>
+        </div>
+        <div class="entry"><div class="gut"><span class="star">★</span> casa</div>
+          <span class="hl c-pink">Comprar:</span>
+          <ul class="check"><li>Pan integral</li><li class="done">Leche</li><li>Café</li><li>Pilas AA</li></ul>
+        </div>
+        <div class="entry"><div class="gut">trabajo</div>
+          <span class="hl c-blue">Reunión con Ñandú</span>
+          <ul class="check"><li class="done">Preparar agenda</li><li>Enviar correo</li><li>Reservar sala</li></ul>
+        </div>
+        <div class="entry"><div class="gut">trabajo</div>
+          <span class="hl c-green">Preguntar a Marta</span> por el presupuesto de diseño
+        </div>
+        <div class="entry"><div class="gut">casa</div>
+          <span class="hl c-orange">Llamar al gasfíter</span> — la llave del baño gotea
+        </div>
+        <div class="entry"><div class="gut">ideas</div>
+          <span class="hl c-purple">App para registrar plantas</span> y cuándo regarlas. ¿Con fotos?
+        </div>
+        <div class="entry"><div class="gut">ideas</div>
+          <span class="hl c-yellow">Leer:</span> <i>El infinito en un junco</i>
+        </div>
+        <div class="entry"><div class="gut">—</div>
+          <span class="hl c-blue">Contraseña del wifi</span> de la oficina está en el cajón
+        </div>
+      </div>
+    </div>
+
+    <nav class="thumbs">
+      <span class="thumb on">Todas 8</span>
+      <span class="thumb">Trabajo 3</span>
+      <span class="thumb">Casa 2</span>
+      <span class="thumb">Ideas 2</span>
+      <span class="thumb">Sueltas 1</span>
+      <span class="thumb add">+ sección</span>
+      <span class="thumb trash">Papelera</span>
+    </nav>
+  </div>
+</div>
+
+<div>
+  <p class="caption">// pestaña del borde — plegada y desplegada</p>
+  <div class="edge-demo">
+    <div class="screen"><div class="bm">3</div></div>
+    <div class="screen">
+      <div class="panel">
+        <div class="ribbon"></div>
+        <div class="ptop"><b>Hoy</b><span>3 pendientes</span></div>
+        <div class="cmd" style="margin-bottom:var(--line)"><b>›</b>anotar…<span class="caret"></span></div>
+        <div class="entry"><div class="gut"><span class="star">★</span></div><span class="hl c-yellow">Entregar informe</span> el viernes</div>
+        <div class="entry"><div class="gut"><span class="star">★</span></div><span class="hl c-pink">Comprar:</span> pan, café, pilas</div>
+        <div class="entry"><div class="gut">2/3</div><span class="hl c-blue">Reunión con Ñandú</span></div>
+        <div class="entry"><div class="gut"></div><span class="hl c-orange">Llamar al gasfíter</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+</body>
+</html>
