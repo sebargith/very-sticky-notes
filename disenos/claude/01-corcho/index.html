@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Corcho — Very Sticky Notes</title>
+<style>
+  :root {
+    --cork: #c49a6c;
+    --wood: #6e4526;
+    --wood-dark: #4d2f19;
+    --ink: #2a2118;
+    --ink-soft: #5b4a3a;
+    --yellow: #fbe98a;
+    --pink: #f7bfd0;
+    --blue: #bcdcf2;
+    --green: #cfe8b0;
+    --orange: #f8c99a;
+    --purple: #d9c6ef;
+    --hand: "Ink Free", "Segoe Print", "Comic Sans MS", cursive;
+    --label: "Bahnschrift", "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 40px; background: #3a332d; font-family: var(--label); color: var(--ink); display: flex; gap: 56px; align-items: flex-start; flex-wrap: wrap; }
+  .caption { color: #cdbfae; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; margin: 0 0 10px; }
+
+  /* ventana */
+  .window { width: 1100px; height: 700px; display: flex; flex-direction: column; background: var(--wood); border-radius: 6px; overflow: hidden; box-shadow: 0 20px 60px rgb(0 0 0 / 45%); }
+  .titlebar { height: 32px; display: flex; align-items: center; justify-content: space-between; padding: 0 12px; color: #e9d9c4; font-size: 12px; background: var(--wood-dark); }
+  .titlebar span:last-child { letter-spacing: 10px; opacity: .7; }
+
+  /* pestañas de carpeta para secciones */
+  .tabs { display: flex; align-items: flex-end; gap: 4px; padding: 10px 18px 0; }
+  .tab { position: relative; padding: 9px 18px 7px; border-radius: 8px 8px 0 0; background: #e8d6b3; color: var(--ink-soft); font-size: 14px; }
+  .tab b { font-weight: 400; color: #9b8466; margin-left: 6px; font-size: 12px; }
+  .tab.on { background: #f3e6cb; color: var(--ink); padding-bottom: 10px; }
+  .tab.trash { margin-left: auto; background: transparent; color: #e3cfb2; display: flex; gap: 6px; align-items: center; }
+  .tab.add { background: transparent; color: #e3cfb2; border: 1.5px dashed #c8a880; padding: 6px 12px; margin-bottom: 4px; }
+
+  .board-wrap { flex: 1; margin: 0 14px 14px; padding: 12px; background: #f3e6cb; border-radius: 0 6px 6px 6px; }
+  .board { position: relative; height: 100%; border-radius: 3px; background-color: var(--cork);
+    background-image: radial-gradient(rgb(92 58 28 / 40%) 1px, transparent 1.6px), radial-gradient(rgb(255 238 205 / 28%) 1px, transparent 1.6px), radial-gradient(rgb(120 78 40 / 25%) 2px, transparent 2.6px);
+    background-size: 7px 7px, 11px 11px, 23px 23px; background-position: 0 0, 4px 6px, 9px 3px;
+    box-shadow: inset 0 0 0 1px rgb(0 0 0 / 15%), inset 0 2px 12px rgb(0 0 0 / 25%); padding: 26px 30px; }
+
+  /* herramientas: etiqueta de búsqueda y bloc */
+  .search { position: absolute; top: 18px; right: 28px; transform: rotate(1.2deg); background: #fffdf6; padding: 8px 14px 8px 34px; width: 250px; font-family: var(--hand); font-size: 17px; color: #9a8b78; box-shadow: 0 2px 4px rgb(0 0 0 / 25%); }
+  .search svg { position: absolute; left: 10px; top: 11px; }
+  .search kbd { float: right; font-family: var(--label); font-size: 11px; color: #b3a48f; margin-top: 4px; }
+  .pad { position: absolute; right: 34px; bottom: 26px; width: 150px; height: 120px; background: var(--yellow); transform: rotate(-3deg);
+    box-shadow: 2px 2px 0 #e9d570, 4px 4px 0 #ddc65f, 6px 6px 0 #cdb550, 8px 10px 14px rgb(0 0 0 / 30%); display: flex; align-items: center; justify-content: center; text-align: center; font-family: var(--hand); font-size: 18px; color: var(--ink-soft); line-height: 1.2; }
+  .pad small { display: block; font-family: var(--label); font-size: 11px; color: #8c7a4c; margin-top: 6px; }
+
+  /* notas */
+  .notes { display: grid; grid-template-columns: repeat(4, 196px); gap: 34px 30px; margin-top: 46px; }
+  .note { position: relative; min-height: 176px; padding: 26px 16px 14px; font-family: var(--hand); font-size: 19px; line-height: 1.25; color: var(--ink);
+    box-shadow: 0 1px 1px rgb(0 0 0 / 15%), 3px 8px 12px -4px rgb(0 0 0 / 35%); }
+  .note::after { content: ""; position: absolute; inset: auto 0 0 auto; width: 28px; height: 28px; background: linear-gradient(135deg, transparent 50%, rgb(0 0 0 / 10%) 50%); }
+  .note:nth-child(4n+1) { transform: rotate(-2deg); }
+  .note:nth-child(4n+2) { transform: rotate(1.5deg) translateY(8px); }
+  .note:nth-child(4n+3) { transform: rotate(-.8deg) translateY(-4px); }
+  .note:nth-child(4n) { transform: rotate(2.4deg) translateY(6px); }
+  .tape::before { content: ""; position: absolute; top: -10px; left: 50%; width: 86px; height: 24px; margin-left: -43px; background: rgb(255 255 245 / 55%); transform: rotate(-4deg); box-shadow: 0 1px 2px rgb(0 0 0 / 12%); }
+  .pin::before { content: ""; position: absolute; top: 7px; left: 50%; width: 16px; height: 16px; margin-left: -8px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #ff8a7a, #c4231a 60%, #7d120c); box-shadow: 2px 3px 3px rgb(0 0 0 / 35%); }
+  .yellow { background: var(--yellow); } .pink { background: var(--pink); } .blue { background: var(--blue); }
+  .green { background: var(--green); } .orange { background: var(--orange); } .purple { background: var(--purple); }
+  .note .meta { position: absolute; bottom: 8px; left: 16px; font-family: var(--label); font-size: 11px; color: rgb(42 33 24 / 50%); }
+  ul.check { list-style: none; padding: 0; margin: 8px 0 18px; font-size: 18px; }
+  ul.check li { display: flex; gap: 8px; align-items: baseline; }
+  .box { flex: none; width: 13px; height: 13px; border: 1.6px solid var(--ink); border-radius: 2px; transform: rotate(-3deg); position: relative; top: 1px; }
+  .done { color: rgb(42 33 24 / 50%); text-decoration: line-through; text-decoration-thickness: 2px; }
+  .done .box::after { content: "✓"; position: absolute; left: 0; top: -9px; font-size: 18px; color: #b3261e; }
+
+  /* pestaña del borde */
+  .edge-demo { display: flex; gap: 40px; }
+  .screen { position: relative; width: 420px; height: 600px; background: #5a6470; border-radius: 6px; overflow: hidden; }
+  .screen::before { content: "otra aplicación"; position: absolute; left: 22px; top: 18px; color: #c6ccd3; font-size: 12px; letter-spacing: .1em; text-transform: uppercase; }
+  .strip { position: absolute; right: 0; top: 180px; width: 16px; height: 72px; background: var(--yellow); border-radius: 4px 0 0 4px; box-shadow: -2px 2px 6px rgb(0 0 0 / 35%); display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: 6px 0; font-family: var(--hand); font-size: 15px; }
+  .strip i { width: 8px; height: 8px; border-radius: 50%; background: #c4231a; }
+  .panel { position: absolute; right: 0; top: 40px; width: 360px; height: 520px; background-color: var(--cork);
+    background-image: radial-gradient(rgb(92 58 28 / 40%) 1px, transparent 1.6px), radial-gradient(rgb(255 238 205 / 28%) 1px, transparent 1.6px);
+    background-size: 7px 7px, 11px 11px; border: 10px solid var(--wood); border-right: none; border-radius: 6px 0 0 6px; box-shadow: -8px 10px 30px rgb(0 0 0 / 40%); padding: 18px 16px; }
+  .panel .head { display: flex; justify-content: space-between; align-items: center; color: #3b2a1b; font-size: 13px; margin-bottom: 14px; }
+  .slip { background: #fffdf6; padding: 10px 12px; font-family: var(--hand); font-size: 18px; color: #9a8b78; transform: rotate(-.8deg);
+    background-image: repeating-linear-gradient(transparent 0 27px, #cfe0ef 27px 28px); box-shadow: 0 2px 4px rgb(0 0 0 / 25%); margin-bottom: 18px; }
+  .mini { position: relative; padding: 14px 14px 10px; font-family: var(--hand); font-size: 17px; line-height: 1.2; margin-bottom: 14px; box-shadow: 0 1px 1px rgb(0 0 0 / 15%), 2px 6px 10px -4px rgb(0 0 0 / 35%); }
+  .mini:nth-child(odd) { transform: rotate(-1deg); } .mini:nth-child(even) { transform: rotate(1deg); }
+  .mini.pin::before { top: -6px; }
+</style>
+</head>
+<body>
+
+<div>
+  <p class="caption">Ventana principal</p>
+  <div class="window">
+    <div class="titlebar"><span>Very Sticky Notes</span><span>– ▢ ×</span></div>
+    <nav class="tabs">
+      <span class="tab">Todas<b>8</b></span>
+      <span class="tab on">Trabajo<b>3</b></span>
+      <span class="tab">Casa<b>2</b></span>
+      <span class="tab">Ideas<b>2</b></span>
+      <span class="tab">Sueltas<b>1</b></span>
+      <span class="tab add">+ sección</span>
+      <span class="tab trash">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>
+        Papelera
+      </span>
+    </nav>
+    <div class="board-wrap">
+      <div class="board">
+        <div class="search">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#9a8b78" stroke-width="2.2"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M20 20l-4.8-4.8"/></svg>
+          buscar en el tablero… <kbd>Ctrl K</kbd>
+        </div>
+
+        <div class="notes">
+          <div class="note yellow pin">Entregar informe trimestral el <u>viernes</u><span class="meta">fijada</span></div>
+          <div class="note blue tape">Reunión con Ñandú
+            <ul class="check">
+              <li class="done"><span class="box"></span>Preparar agenda</li>
+              <li><span class="box"></span>Enviar correo</li>
+              <li><span class="box"></span>Reservar sala</li>
+            </ul>
+          </div>
+          <div class="note green tape">Preguntar a Marta por el presupuesto de diseño</div>
+        </div>
+
+        <div class="pad">arranca<br>una hoja<small>Ctrl N</small></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div>
+  <p class="caption">Vista "Todas"</p>
+  <div class="window" style="height:auto">
+    <div class="titlebar"><span>Very Sticky Notes</span><span>– ▢ ×</span></div>
+    <nav class="tabs">
+      <span class="tab on">Todas<b>8</b></span>
+      <span class="tab">Trabajo<b>3</b></span>
+      <span class="tab">Casa<b>2</b></span>
+      <span class="tab">Ideas<b>2</b></span>
+      <span class="tab">Sueltas<b>1</b></span>
+      <span class="tab add">+ sección</span>
+      <span class="tab trash">Papelera</span>
+    </nav>
+    <div class="board-wrap">
+      <div class="board" style="padding-bottom:60px">
+        <div class="notes" style="margin-top:20px">
+          <div class="note yellow pin">Entregar informe trimestral el <u>viernes</u><span class="meta">Trabajo</span></div>
+          <div class="note pink pin">Comprar:
+            <ul class="check">
+              <li><span class="box"></span>Pan integral</li>
+              <li class="done"><span class="box"></span>Leche</li>
+              <li><span class="box"></span>Café</li>
+              <li><span class="box"></span>Pilas AA</li>
+            </ul><span class="meta">Casa</span>
+          </div>
+          <div class="note blue tape">Reunión con Ñandú
+            <ul class="check">
+              <li class="done"><span class="box"></span>Preparar agenda</li>
+              <li><span class="box"></span>Enviar correo</li>
+              <li><span class="box"></span>Reservar sala</li>
+            </ul><span class="meta">Trabajo</span>
+          </div>
+          <div class="note green tape">Preguntar a Marta por el presupuesto de diseño<span class="meta">Trabajo</span></div>
+          <div class="note orange tape">Llamar al gasfíter — la llave del baño gotea<span class="meta">Casa</span></div>
+          <div class="note purple tape">App para registrar plantas y cuándo regarlas. ¿Con fotos?<span class="meta">Ideas</span></div>
+          <div class="note yellow tape">Leer: <i>El infinito en un junco</i><span class="meta">Ideas</span></div>
+          <div class="note blue tape">Contraseña del wifi de la oficina está en el cajón<span class="meta">suelta</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div>
+  <p class="caption">Pestaña del borde — plegada y desplegada</p>
+  <div class="edge-demo">
+    <div class="screen"><div class="strip"><i></i>3</div></div>
+    <div class="screen">
+      <div class="panel">
+        <div class="head"><span>Hoy · 3 pendientes</span>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#3b2a1b" stroke-width="2"><path d="M9 4h6l-1 6 3 3H7l3-3zM12 13v7"/></svg>
+        </div>
+        <div class="slip">anotar algo…</div>
+        <div class="mini yellow pin">Entregar informe trimestral el viernes</div>
+        <div class="mini pink pin">Comprar: pan integral, café, pilas AA</div>
+        <div class="mini blue">Reunión con Ñandú — 2 de 3 por hacer</div>
+        <div class="mini orange">Llamar al gasfíter</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+</body>
+</html>
