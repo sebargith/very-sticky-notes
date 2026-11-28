@@ -230,6 +230,7 @@ button.icon--on {
   padding: 12px;
   border-radius: 4px;
   color: var(--note-text);
+  color-scheme: light;
   box-shadow: 0 1px 3px rgb(0 0 0 / 15%), 0 4px 12px rgb(0 0 0 / 6%);
 }
 
