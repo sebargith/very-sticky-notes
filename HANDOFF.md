@@ -30,7 +30,8 @@ App de sticky notes privada, sin servidor, con sincronización P2P entre el PC (
 - `.ai/` está en `.gitignore`.
 
 ## Próxima acción
-Fase 2: pestaña en el borde (ventana sin bordes, siempre encima, hover, chincheta, ocultar en pantalla completa), atajo global y bandeja del sistema.
+**Rediseño visual:** al usuario no le gusta el diseño actual (muy genérico, "de IA"). Se creó `disenos/` con un brief común (`README.md`), un prompt para ChatGPT y Gemini (`PROMPT.md`) y 3 propuestas de Claude (corcho, libreta, riso). Esperar a que el usuario reúna propuestas de las otras IA y elija; luego aplicar el diseño a `src/`.
+Después, Fase 2: pestaña en el borde (ventana sin bordes, siempre encima, hover, chincheta, ocultar en pantalla completa), atajo global y bandeja del sistema.
 
 ## Archivos relevantes
 `docs/DISENO.md`, `AGENTS.md`, `src-tauri/src/{lib,model,store}.rs`, `src/{App,NoteCard}.tsx`, `src/api.ts`, `src/App.css`, `src-tauri/tauri.conf.json`.
