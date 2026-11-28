@@ -9,6 +9,7 @@ App de notas adhesivas, recordatorios y planes, organizada por **secciones / tem
 ## 2. Principios (no negociables)
 
 - **Privacidad:** nadie más que el usuario puede acceder a las notas. Nada de servicios de Google ni de Microsoft (ni Firebase, ni Supabase cloud, ni OneDrive, ni APIs de calendario). Sin telemetría ni analítica.
+- **Tampoco los agentes de IA** que desarrollan la app pueden leer el contenido del usuario: no abren la base real, no capturan la app de uso real y prueban con datos inventados en una base de desarrollo separada. Reglas completas en `AGENTS.md`.
 - **Sin servidor:** no hay backend propio ni de terceros que guarde datos. Sincronización P2P directa entre dispositivos.
 - **Local-first:** cada dispositivo tiene todos los datos y funciona 100% sin conexión.
 - **Cifrado de extremo a extremo:** en tránsito y en disco.
