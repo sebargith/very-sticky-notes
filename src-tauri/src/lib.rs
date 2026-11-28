@@ -78,7 +78,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             // Las compilaciones de depuración (npm run tauri dev) usan una base aparte, para que
-            // las pruebas —propias o de agentes— nunca toquen las notas reales (ver AGENTS.md).
+            // las pruebas nunca toquen las notas reales.
             let dir = app.path().app_data_dir()?;
             #[cfg(debug_assertions)]
             let dir = dir.join("dev");

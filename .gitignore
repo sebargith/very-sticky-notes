@@ -58,3 +58,12 @@ key.properties
 src-tauri/gen/android/app/build/
 src-tauri/gen/android/.gradle/
 src-tauri/gen/android/local.properties
+
+# Maquetas y propuestas de diseño (solo locales)
+disenos/
+
+# Archivos de trabajo de agentes (solo locales)
+AGENTS.md
+CLAUDE.md
+HANDOFF.md
+.claude/
