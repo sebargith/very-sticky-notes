@@ -16,6 +16,7 @@ App de sticky notes privada, sin servidor, con sincronización P2P entre el PC (
 - No está instalado `clippy` ni `gh`.
 
 ## Decisiones vigentes
+- **Ningún agente accede al contenido del usuario** (regla absoluta en `AGENTS.md`): no abrir la base real, no capturar la app de uso real, probar solo con datos inventados. `npm run tauri dev` usa `…\dev.sebargith.verystickynotes\dev\notes.db`; release usa `notes.db`. `.claude/settings.json` bloquea a Claude la lectura de esos directorios y de `*.db`.
 - **Privacidad es el pilar:** nada de Google ni Microsoft, sin servidor, sin telemetría, cifrado de extremo a extremo. El repo nunca contiene notas, llaves ni bases de datos.
 - **Commits progresivos y pequeños, con push a GitHub** (pedido del usuario 2026-11-27). Autoría solo del usuario; **nunca** `Co-Authored-By` ni atribución a una IA.
 - MVP usa `rusqlite` sin cifrar; SQLCipher y CRDT llegan después y solo afectan a `store.rs`.
