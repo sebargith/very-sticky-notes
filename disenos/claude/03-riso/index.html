@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Riso — Very Sticky Notes</title>
+<style>
+  :root {
+    --paper: #f2ede2;
+    --ink: #1d1b3a;
+    --yellow: #ffe100;
+    --pink: #ff48b0;
+    --blue: #3a8de0;
+    --green: #00a95c;
+    --orange: #ff6c2f;
+    --purple: #765ba7;
+    --cond: "Bahnschrift Condensed", "Bahnschrift", "Arial Narrow", sans-serif;
+    --body: "Bahnschrift", "Franklin Gothic Book", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 40px; background: #d9d2c3; font-family: var(--body); color: var(--ink); display: flex; gap: 56px; flex-wrap: wrap; align-items: flex-start; }
+  .caption { font-family: var(--cond); font-size: 14px; letter-spacing: .12em; text-transform: uppercase; margin: 0 0 10px; color: #6d6656; }
+
+  .window { width: 1100px; height: 700px; display: grid; grid-template-columns: 250px 1fr; background-color: var(--paper); overflow: hidden; position: relative;
+    background-image: radial-gradient(rgb(29 27 58 / 7%) .7px, transparent 1px), radial-gradient(rgb(29 27 58 / 5%) .6px, transparent .9px); background-size: 5px 5px, 3px 3px; background-position: 0 0, 1px 2px;
+    box-shadow: 0 20px 50px rgb(0 0 0 / 25%); }
+
+  .side { padding: 26px 0 26px 28px; display: flex; flex-direction: column; border-right: 3px solid var(--ink); }
+  .logo { font-family: var(--cond); font-weight: 700; font-size: 44px; line-height: .86; text-transform: uppercase; margin: 0 0 30px; position: relative; color: var(--ink); }
+  .logo span { position: absolute; left: 3px; top: 2px; color: var(--pink); mix-blend-mode: multiply; z-index: 0; }
+  .logo em { position: relative; font-style: normal; }
+  .idx { list-style: none; margin: 0; padding: 0; font-family: var(--cond); font-size: 22px; text-transform: uppercase; }
+  .idx li { display: flex; align-items: baseline; gap: 10px; padding: 5px 0; border-bottom: 1.5px solid var(--ink); margin-right: 28px; }
+  .idx li i { font-style: normal; font-size: 13px; width: 22px; }
+  .idx li b { margin-left: auto; font-weight: 400; font-size: 15px; }
+  .idx li.on { background: var(--yellow); margin-left: -28px; padding-left: 28px; margin-right: 0; padding-right: 28px; }
+  .idx li.add { border-bottom: none; color: #8b8573; font-size: 17px; }
+  .side .bottom { margin-top: auto; font-family: var(--cond); text-transform: uppercase; font-size: 18px; display: flex; gap: 8px; align-items: center; }
+
+  .main { padding: 24px 30px; position: relative; }
+  .bar { display: flex; gap: 16px; align-items: stretch; margin-bottom: 26px; }
+  .search { flex: 1; max-width: 460px; border: 3px solid var(--ink); padding: 8px 12px; font-size: 15px; color: #7d7766; display: flex; justify-content: space-between; }
+  .search kbd { font-family: var(--cond); font-size: 13px; color: var(--ink); }
+  .new { font-family: var(--cond); font-weight: 700; font-size: 22px; text-transform: uppercase; background: var(--pink); color: var(--ink); border: 3px solid var(--ink); padding: 4px 20px; position: relative; }
+  .new::after { content: ""; position: absolute; inset: 0; transform: translate(4px, 3px); border: 3px solid var(--blue); mix-blend-mode: multiply; pointer-events: none; }
+
+  .h { font-family: var(--cond); font-weight: 700; font-size: 15px; letter-spacing: .14em; text-transform: uppercase; margin: 0 0 12px; display: flex; gap: 10px; align-items: center; }
+  .h::after { content: ""; flex: 1; height: 3px; background: var(--ink); }
+
+  .notes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 24px; }
+  .note { position: relative; min-height: 150px; padding: 14px 14px 30px; font-size: 16px; line-height: 1.3; isolation: isolate; }
+  .note::before { content: ""; position: absolute; inset: 0; z-index: -1; background-color: color-mix(in srgb, var(--c) 42%, var(--paper));
+    background-image: radial-gradient(var(--c) 1.1px, transparent 1.4px); background-size: 4px 4px; mix-blend-mode: multiply; }
+  .note::after { content: ""; position: absolute; inset: 0; transform: translate(-3px, 3px); border: 2px solid var(--c); mix-blend-mode: multiply; z-index: -1; }
+  .note.pinned::before { background-color: var(--c); background-image: none; }
+  .note .first { font-family: var(--cond); font-weight: 700; font-size: 23px; line-height: 1; text-transform: uppercase; display: block; margin-bottom: 6px; }
+  .note .meta { position: absolute; left: 14px; bottom: 9px; font-family: var(--cond); font-size: 12px; letter-spacing: .1em; text-transform: uppercase; }
+  .note .pin { position: absolute; right: 10px; top: 10px; width: 18px; height: 18px; border-radius: 50%; background: var(--ink); }
+  .y { --c: var(--yellow); } .p { --c: var(--pink); } .b { --c: var(--blue); } .g { --c: var(--green); } .o { --c: var(--orange); } .v { --c: var(--purple); }
+  .check { list-style: none; margin: 4px 0 0; padding: 0; font-size: 15px; }
+  .check li { display: flex; gap: 8px; align-items: center; padding: 1px 0; }
+  .check li::before { content: ""; width: 12px; height: 12px; border: 2px solid var(--ink); flex: none; }
+  .check li.done { text-decoration: line-through; text-decoration-thickness: 2px; }
+  .check li.done::before { background: var(--ink); }
+
+  .edge-demo { display: flex; gap: 40px; }
+  .screen { position: relative; width: 420px; height: 600px; background: #8c8a86; overflow: hidden; }
+  .screen::before { content: "OTRA APLICACIÓN"; position: absolute; left: 22px; top: 18px; color: #e6e3dc; font-family: var(--cond); letter-spacing: .14em; font-size: 13px; }
+  .strip { position: absolute; right: 0; top: 170px; width: 18px; height: 76px; background: var(--yellow); border: 3px solid var(--ink); border-right: none; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 4px; font-family: var(--cond); font-weight: 700; font-size: 18px; }
+  .strip::after { content: ""; position: absolute; inset: 0; transform: translate(-3px, 3px); background: var(--pink); mix-blend-mode: multiply; z-index: -1; }
+  .panel { position: absolute; right: 0; top: 40px; width: 360px; height: 520px; background: var(--paper); border: 3px solid var(--ink); border-right: none; padding: 18px; }
+  .panel .ph { font-family: var(--cond); font-weight: 700; font-size: 34px; text-transform: uppercase; line-height: .9; display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: 14px; }
+  .panel .ph small { font-size: 14px; letter-spacing: .1em; }
+  .panel .quick { border: 3px solid var(--ink); padding: 8px 10px; color: #7d7766; margin-bottom: 14px; }
+  .panel .note { min-height: 0; margin-bottom: 12px; padding: 10px 12px; }
+  .panel .note .first { font-size: 19px; margin: 0; }
+</style>
+</head>
+<body>
+
+<div>
+  <p class="caption">Ventana principal</p>
+  <div class="window">
+    <aside class="side">
+      <h1 class="logo"><span>Very<br>Sticky<br>Notes</span><em>Very<br>Sticky<br>Notes</em></h1>
+      <ul class="idx">
+        <li class="on"><i>00</i>Todas<b>8</b></li>
+        <li><i>01</i>Trabajo<b>3</b></li>
+        <li><i>02</i>Casa<b>2</b></li>
+        <li><i>03</i>Ideas<b>2</b></li>
+        <li><i>—</i>Sueltas<b>1</b></li>
+        <li class="add">+ nueva sección</li>
+      </ul>
+      <div class="bottom">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M4 7h16M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>Papelera
+      </div>
+    </aside>
+
+    <main class="main">
+      <div class="bar">
+        <div class="search">Buscar en todas las notas <kbd>CTRL K</kbd></div>
+        <div class="new">+ Nota</div>
+      </div>
+
+      <h2 class="h">Fijadas</h2>
+      <div class="notes">
+        <div class="note y pinned"><span class="pin"></span><span class="first">Entregar informe</span>trimestral el viernes<span class="meta">Trabajo</span></div>
+        <div class="note p pinned"><span class="pin"></span><span class="first">Comprar</span>
+          <ul class="check"><li>Pan integral</li><li class="done">Leche</li><li>Café</li><li>Pilas AA</li></ul><span class="meta">Casa</span></div>
+      </div>
+
+      <h2 class="h">Resto</h2>
+      <div class="notes">
+        <div class="note b"><span class="first">Reunión con Ñandú</span>
+          <ul class="check"><li class="done">Preparar agenda</li><li>Enviar correo</li><li>Reservar sala</li></ul><span class="meta">Trabajo · 1/3</span></div>
+        <div class="note g"><span class="first">Preguntar a Marta</span>por el presupuesto de diseño<span class="meta">Trabajo</span></div>
+        <div class="note o"><span class="first">Llamar al gasfíter</span>la llave del baño gotea<span class="meta">Casa</span></div>
+        <div class="note v"><span class="first">App para registrar plantas</span>y cuándo regarlas. ¿Con fotos?<span class="meta">Ideas</span></div>
+        <div class="note y"><span class="first">Leer</span><i>El infinito en un junco</i><span class="meta">Ideas</span></div>
+        <div class="note b"><span class="first">Contraseña del wifi</span>de la oficina está en el cajón<span class="meta">Suelta</span></div>
+      </div>
+    </main>
+  </div>
+</div>
+
+<div>
+  <p class="caption">Pestaña del borde — plegada y desplegada</p>
+  <div class="edge-demo">
+    <div class="screen"><div class="strip">3</div></div>
+    <div class="screen">
+      <div class="panel">
+        <div class="ph">Hoy<small>3 pendientes</small></div>
+        <div class="quick">Anotar algo…</div>
+        <div class="note y pinned"><span class="first">Entregar informe</span></div>
+        <div class="note p pinned"><span class="first">Comprar</span>pan, café, pilas</div>
+        <div class="note b"><span class="first">Reunión con Ñandú</span>1 de 3 hecho</div>
+        <div class="note o"><span class="first">Llamar al gasfíter</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+</body>
+</html>
