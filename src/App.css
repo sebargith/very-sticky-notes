@@ -691,3 +691,165 @@ kbd {
   border-color: #a3352c;
   color: #a3352c;
 }
+
+/* ---------- Pestaña del borde (ventana propia, transparente) ---------- */
+
+html.edge,
+html.edge body {
+  background: transparent;
+  overflow: hidden;
+}
+
+.edge-root {
+  position: fixed;
+  inset: 0;
+  user-select: none;
+}
+
+.edge-root .ctabw {
+  position: absolute;
+  right: 0;
+  top: 7px;
+}
+
+.edge-root .ctab {
+  width: 17px;
+  height: 70px;
+  background: var(--top);
+  border: var(--bw) solid #000;
+  border-right: 0;
+  border-left: 4px solid var(--accent);
+  border-radius: 9px 0 0 9px;
+  color: var(--soft);
+  font: 700 12px var(--f-mono);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.edge-root .epw {
+  position: absolute;
+  right: 0;
+  top: 0;
+}
+
+.edge-root .epanel {
+  width: 360px;
+  height: 524px;
+  display: flex;
+  background: var(--paper);
+  border: var(--bw) solid var(--ink);
+  border-right: 0;
+  border-radius: 18px 0 0 18px;
+  overflow: hidden;
+}
+
+.edge-root .vt {
+  width: 32px;
+  flex: none;
+  background: var(--top);
+  display: flex;
+  flex-direction: column;
+}
+
+.edge-root .vt button {
+  flex: 1;
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  font: 10px var(--f-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--softm);
+  border-bottom: 1px solid color-mix(in srgb, var(--soft) 15%, transparent);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.edge-root .vt .on {
+  background: var(--paper);
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.edge-root .ep {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 14px 12px;
+}
+
+.edge-root .top {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.edge-root .top b {
+  font: 400 21px var(--f-title);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.edge-root .top span {
+  font: 10px var(--f-mono);
+  color: var(--ink2);
+}
+
+.edge-root .pin {
+  margin-left: auto;
+  padding: 3px 9px;
+  border: 1px solid var(--line);
+  background: var(--paper2);
+  font-size: 11px;
+}
+
+.edge-root .pin.on {
+  background: var(--top);
+  color: var(--soft);
+  border-color: var(--top);
+}
+
+.edge-root .minis {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 2px 4px 6px 4px;
+}
+
+.edge-root .mini {
+  text-align: left;
+}
+
+.edge-root .mini .in {
+  background: var(--paper2);
+  border: var(--bw) solid var(--ink);
+  border-left: 5px solid var(--c);
+  padding: 9px 11px;
+  font: 14px/1.35 var(--f-body);
+}
+
+.edge-root .mini small {
+  display: block;
+  margin-top: 4px;
+  font: 10px var(--f-mono);
+  color: var(--ink2);
+}
+
+.edge-root .none {
+  color: var(--ink2);
+  margin: 12px 4px;
+}
+
+.edge-root .q {
+  padding: 9px 14px;
+  border: var(--bw) solid var(--ink);
+  background: var(--paper2);
+  outline: none;
+}

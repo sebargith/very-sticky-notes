@@ -4,7 +4,7 @@ import { Bands } from "./Bands";
 import { NoteEditor } from "./NoteEditor";
 import { Sidebar, type SecFilter } from "./Sidebar";
 import { Trash } from "./Trash";
-import "./App.css";
+import { notifyChanged, onChanged, onEvent } from "./sync";
 
 type Tab = "notas" | "papelera";
 type View = "foco" | "bandas";
@@ -45,6 +45,26 @@ export default function App() {
 
   useEffect(() => void reload(), [reload]);
 
+  // Cambios hechos en la pestaña del borde, y notas que la pestaña pide abrir.
+  useEffect(() => onChanged("main", () => void reload()), [reload]);
+  useEffect(
+    () =>
+      onEvent<string>("open-note", (id) => {
+        setSecFilter({ kind: "all" });
+        setColorFilter(null);
+        setQuery("");
+        setSelectedId(id);
+        setTab("notas");
+        setView("foco");
+      }),
+    [],
+  );
+
+  const reloadAndNotify = useCallback(async () => {
+    await reload();
+    notifyChanged("main");
+  }, [reload]);
+
   const q = query.trim();
   const bySection = useMemo(
     () => notes.filter((n) => matchesQuery(n, q) && (!colorFilter || n.color === colorFilter)),
@@ -58,6 +78,7 @@ export default function App() {
 
   const onSaved = useCallback((n: Note) => {
     setNotes((ns) => sortNotes(ns.map((x) => (x.id === n.id ? n : x))));
+    notifyChanged("main");
     // Si la nota abierta cambia de sección o de color, los filtros la siguen para que no desaparezca.
     setSecFilter((f) => (inSection(n, f) ? f : n.sectionId ? { kind: "section", id: n.sectionId } : { kind: "none" }));
     setColorFilter((c) => (c && c !== n.color ? null : c));
@@ -66,6 +87,7 @@ export default function App() {
   const onTrashed = useCallback(
     (id: string) => {
       setNotes((ns) => ns.filter((x) => x.id !== id));
+      notifyChanged("main");
       void api.listNotes({ kind: "trash" }, "").then(setTrash, onError);
     },
     [onError],
@@ -83,6 +105,7 @@ export default function App() {
         const sec = sectionId !== undefined ? sectionId : secFilter.kind === "section" ? secFilter.id : null;
         const n = await api.createNote(sec, colorFilter ?? undefined);
         setNotes((ns) => sortNotes([n, ...ns]));
+        notifyChanged("main");
         setQuery("");
         if (sec === null && secFilter.kind === "section") setSecFilter({ kind: "all" });
         if (sec !== null && secFilter.kind !== "all" && !(secFilter.kind === "section" && secFilter.id === sec))
@@ -168,7 +191,7 @@ export default function App() {
         }}
         onColor={setColorFilter}
         onOpenNote={openNote}
-        onSectionsChanged={reload}
+        onSectionsChanged={reloadAndNotify}
         onError={onError}
       />
 
@@ -183,7 +206,7 @@ export default function App() {
         )}
 
         {tab === "papelera" ? (
-          <Trash notes={trash} onChanged={reload} onError={onError} />
+          <Trash notes={trash} onChanged={reloadAndNotify} onError={onError} />
         ) : view === "bandas" ? (
           <Bands sections={sections} notes={bySection} onOpenNote={openNote} onNewIn={(s) => void newNote(s)} />
         ) : selected ? (

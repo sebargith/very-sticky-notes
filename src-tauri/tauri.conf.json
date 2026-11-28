@@ -12,11 +12,27 @@
   "app": {
     "windows": [
       {
+        "label": "main",
         "title": "Very Sticky Notes",
         "width": 1180,
         "height": 760,
         "minWidth": 900,
         "minHeight": 600
+      },
+      {
+        "label": "edge",
+        "title": "Very Sticky Notes — borde",
+        "url": "index.html#edge",
+        "width": 24,
+        "height": 84,
+        "decorations": false,
+        "transparent": true,
+        "shadow": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "resizable": false,
+        "focus": false,
+        "visible": false
       }
     ],
     "security": {
