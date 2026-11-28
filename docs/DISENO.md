@@ -1,0 +1,98 @@
+# Diseño — Very Sticky Notes
+
+Documento de referencia con las decisiones de producto y arquitectura. `HANDOFF.md` resume el estado y apunta aquí.
+
+## 1. Qué es
+
+App de notas adhesivas, recordatorios y planes, organizada por **secciones / temas / proyectos**, siempre a mano en el PC (Windows) y en el celular (Android), con sincronización automática entre los dispositivos del usuario.
+
+## 2. Principios (no negociables)
+
+- **Privacidad:** nadie más que el usuario puede acceder a las notas. Nada de servicios de Google ni de Microsoft (ni Firebase, ni Supabase cloud, ni OneDrive, ni APIs de calendario). Sin telemetría ni analítica.
+- **Sin servidor:** no hay backend propio ni de terceros que guarde datos. Sincronización P2P directa entre dispositivos.
+- **Local-first:** cada dispositivo tiene todos los datos y funciona 100% sin conexión.
+- **Cifrado de extremo a extremo:** en tránsito y en disco.
+- **Open source (GPL-3.0-or-later):** el repo solo contiene código; nunca notas, llaves ni bases de datos (ver `.gitignore`).
+- **Captura en menos de 3 segundos** desde que se le ocurre algo al usuario.
+
+Límites aceptados: el sistema operativo (Windows y Android) ve las notas descifradas en pantalla. En Windows, Tauri usa WebView2 (componente local de Windows; la app no le envía datos a nadie).
+
+## 3. Acceso rápido
+
+### PC (Windows)
+- **Pestaña en el borde:** ventana sin bordes, transparente, siempre encima, fuera de la barra de tareas.
+  - Plegada: franja de unos 14 × 64 px con el color de la nota y un número con los pendientes del día; puede latir si se acerca un recordatorio.
+  - Se despliega al pasar el mouse (después de ~150 ms) y se pliega al salir (después de ~400 ms). Botón de chincheta para fijarla abierta.
+  - Pasar el mouse no roba el foco; solo toma el teclado al hacer clic. Al plegarse devuelve el foco a la app anterior.
+  - Se arrastra por el borde y queda pegada al lado o esquina que se elija. Evitar la esquina inferior derecha ("mostrar escritorio").
+  - **Se oculta en pantalla completa:** `SHQueryUserNotificationState` y, como respaldo, comparar el rectángulo de la ventana activa (`GetForegroundWindow`) con el monitor. Con varios monitores, solo se oculta si la pantalla completa está en el monitor de la pestaña. Vuelve a aparecer al salir.
+- **Atajo global** (por ejemplo `Ctrl+Shift+Space`) para captura rápida o para desplegar la pestaña.
+- Ícono en la bandeja del sistema, inicio automático con Windows y buscador `Ctrl+K`.
+- Plugins de Tauri útiles: `global-shortcut`, `autostart`, `positioner`, `window-state`. Llamadas a Win32 con el crate `windows`.
+
+### Android
+- **Burbuja flotante** en el borde (permiso "mostrar sobre otras apps" o API de Bubbles): **a probar**. Si al usuario no le gusta, queda como opción en ajustes. Se oculta en pantalla completa.
+- Botón en ajustes rápidos (Quick Settings tile), widget en la pantalla de inicio, accesos directos del ícono y compartir con la app.
+- **Captura sin desbloquear:** se puede agregar una nota sin PIN, pero para verlas hay que desbloquear (PIN o huella, con tiempo de bloqueo configurable).
+- Los widgets y el botón de ajustes rápidos requieren código nativo pequeño en Kotlin (plugin de Tauri).
+
+## 4. Sincronización P2P
+
+### Identidad y emparejamiento
+- Cada dispositivo genera un par de llaves Ed25519 (su identidad; en Iroh es el NodeId).
+- El primer dispositivo genera la **llave de la bóveda** (256 bits aleatorios) que cifra todas las notas.
+- Para emparejar: el PC muestra un QR con su NodeId y un secreto de un solo uso. El celular lo escanea, ambos muestran un **código de 6 dígitos** para comparar, y el PC entrega la llave de la bóveda y la lista de dispositivos de confianza.
+- Solo se aceptan conexiones de dispositivos de esa lista.
+- **Revocar un dispositivo** = quitarlo de la lista y rotar la llave de la bóveda (la nueva solo llega a los que quedan).
+
+### Transporte (Iroh)
+1. Red local: descubrimiento por mDNS y conexión directa.
+2. Internet: descubrimiento por DHT (pkarr sobre Mainline) y conexión directa atravesando los routers (hole punching).
+3. Último recurso: relay público, que solo ve QUIC cifrado. Más adelante se puede autoalojar uno (opcional).
+
+### Datos y fusión (CRDT)
+- Un documento CRDT por nota (**Loro o Automerge, por decidir**). Secciones también como documentos.
+- Texto: fusión letra a letra. Propiedades (color, sección, fijada, recordatorio): el último cambio gana, propiedad por propiedad.
+- Checklists como lista movible (agregar, marcar y reordenar en ambos lados).
+- Editar le gana a borrar (si hay conflicto, la nota se recupera). Papelera de 30 días con marcas de borrado.
+- Historial de versiones por nota (sale de los CRDT).
+- IDs con UUIDv7.
+
+### Protocolo
+1. Al conectar: se verifica que el par esté en la lista de confianza.
+2. Se intercambian vectores de versión y se envían solo los cambios faltantes.
+3. Modo en vivo: la conexión queda abierta y cada cambio local se envía en menos de 1 s (agrupando pulsaciones de ~300 ms).
+4. Doble cifrado: QUIC/TLS de Iroh más cada cambio cifrado con la llave de la bóveda (XChaCha20-Poly1305, libsodium o equivalente auditado).
+
+### Almacenamiento local
+- SQLite + SQLCipher con los documentos CRDT y una tabla derivada con FTS5 para la búsqueda.
+- La llave se guarda en Android Keystore o en el almacén seguro de Windows y se desbloquea con PIN o huella.
+
+### Android en segundo plano
+- Modo **"siempre sincronizado"** (por defecto): servicio en primer plano con notificación fija, que también puede mostrar las tareas del día. Pedir la exclusión de la optimización de batería.
+- Modo **"ahorro"**: sincroniza al abrir la app y cada ~15 min (WorkManager).
+- El PC, siempre en la bandeja del sistema, actúa como punto de encuentro natural.
+
+### Recordatorios
+- Viajan como un dato de la nota. Cada dispositivo programa su notificación local; al marcar hecho en uno, el otro la cancela al sincronizar.
+- Ajuste: que suenen en todos los dispositivos, solo en el celular o solo en el PC.
+
+### Interfaz de sincronización
+- Indicador de estado ("Sincronizado con PC · hace 10 s" / "3 cambios esperando").
+- Pantalla de dispositivos con la última conexión de cada uno y el botón para revocar.
+- Exportar un respaldo cifrado.
+
+### Limitación conocida
+Sin servidor no hay un lugar donde los cambios esperen: dos dispositivos solo se sincronizan cuando están en línea al mismo tiempo.
+
+## 5. Funcionalidades futuras (todas locales)
+Notas de voz (whisper.cpp), OCR (Tesseract), IA local (Ollama) para clasificar en secciones, extraer tareas y resumir, vista kanban o calendario, tareas recurrentes, fechas en lenguaje natural ("mañana a las 9"), exportar .ics, Markdown, enlaces entre notas y modo oscuro.
+
+Descartado por privacidad: integración con Google Calendar, bot de Telegram, IA en la nube, compartir con otras personas.
+
+## 6. Hoja de ruta
+1. MVP local en el PC: modelo de notas y secciones, interfaz básica, persistencia.
+2. Pestaña en el borde (hover, chincheta, ocultar en pantalla completa) + atajo global + bandeja del sistema.
+3. Sincronización entre dos instancias en el mismo PC (probar los CRDT).
+4. App Android (`npm run tauri android init`) + emparejamiento por QR + sincronización por WiFi.
+5. Sincronización por internet, servicio en segundo plano y burbuja opcional.
