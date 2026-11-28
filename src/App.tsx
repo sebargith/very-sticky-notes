@@ -1,263 +1,211 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { api, type Note, type Scope, type Section } from "./api";
-import { NoteCard } from "./NoteCard";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { api, matchesQuery, sortNotes, type Color, type Note, type Section } from "./api";
+import { Bands } from "./Bands";
+import { NoteEditor } from "./NoteEditor";
+import { Sidebar, type SecFilter } from "./Sidebar";
+import { Trash } from "./Trash";
 import "./App.css";
 
-const scopeKey = (s: Scope) => (s.kind === "section" ? `section:${s.id}` : s.kind);
+type Tab = "notas" | "papelera";
+type View = "foco" | "bandas";
+
+const inSection = (n: Note, f: SecFilter) =>
+  f.kind === "all" ? true : f.kind === "none" ? n.sectionId === null : n.sectionId === f.id;
 
 export default function App() {
   const [sections, setSections] = useState<Section[]>([]);
   const [notes, setNotes] = useState<Note[]>([]);
-  const [scope, setScope] = useState<Scope>({ kind: "all" });
+  const [trash, setTrash] = useState<Note[]>([]);
+  const [tab, setTab] = useState<Tab>("notas");
+  const [view, setView] = useState<View>("foco");
+  const [secFilter, setSecFilter] = useState<SecFilter>({ kind: "all" });
+  const [colorFilter, setColorFilter] = useState<Color | null>(null);
   const [query, setQuery] = useState("");
-  const [focusId, setFocusId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [focusNew, setFocusNew] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
   const onError = useCallback((e: unknown) => setError(String(e)), []);
 
-  const loadSections = useCallback(async () => {
+  const reload = useCallback(async () => {
     try {
-      setSections(await api.listSections());
+      const [s, n, t] = await Promise.all([
+        api.listSections(),
+        api.listNotes({ kind: "all" }, ""),
+        api.listNotes({ kind: "trash" }, ""),
+      ]);
+      setSections(s);
+      setNotes(n);
+      setTrash(t);
     } catch (e) {
       onError(e);
     }
   }, [onError]);
 
-  const loadNotes = useCallback(async () => {
-    try {
-      setNotes(await api.listNotes(scope, query));
-    } catch (e) {
-      onError(e);
-    }
-  }, [scope, query, onError]);
+  useEffect(() => void reload(), [reload]);
 
-  useEffect(() => void loadSections(), [loadSections]);
+  const q = query.trim();
+  const bySection = useMemo(
+    () => notes.filter((n) => matchesQuery(n, q) && (!colorFilter || n.color === colorFilter)),
+    [notes, q, colorFilter],
+  );
+  const byColor = useMemo(() => notes.filter((n) => matchesQuery(n, q) && inSection(n, secFilter)), [notes, q, secFilter]);
+  const visible = useMemo(() => bySection.filter((n) => inSection(n, secFilter)), [bySection, secFilter]);
 
-  useEffect(() => {
-    const t = window.setTimeout(() => void loadNotes(), query ? 150 : 0);
-    return () => window.clearTimeout(t);
-  }, [loadNotes, query]);
+  const selected = visible.find((n) => n.id === selectedId) ?? visible[0] ?? null;
+  const position = selected ? visible.indexOf(selected) + 1 : 0;
 
-  const inTrash = scope.kind === "trash";
+  const onSaved = useCallback((n: Note) => {
+    setNotes((ns) => sortNotes(ns.map((x) => (x.id === n.id ? n : x))));
+    // Si la nota abierta cambia de sección o de color, los filtros la siguen para que no desaparezca.
+    setSecFilter((f) => (inSection(n, f) ? f : n.sectionId ? { kind: "section", id: n.sectionId } : { kind: "none" }));
+    setColorFilter((c) => (c && c !== n.color ? null : c));
+  }, []);
 
-  const newNote = useCallback(async () => {
-    if (inTrash) return;
-    try {
-      const n = await api.createNote(scope.kind === "section" ? scope.id : null);
-      setQuery("");
-      setFocusId(n.id);
-      await loadNotes();
-    } catch (e) {
-      onError(e);
-    }
-  }, [scope, inTrash, loadNotes, onError]);
+  const onTrashed = useCallback(
+    (id: string) => {
+      setNotes((ns) => ns.filter((x) => x.id !== id));
+      void api.listNotes({ kind: "trash" }, "").then(setTrash, onError);
+    },
+    [onError],
+  );
 
-  // Atajos: Ctrl+N nueva nota, Ctrl+K buscar.
+  const openNote = (id: string) => {
+    setSelectedId(id);
+    setTab("notas");
+    setView("foco");
+  };
+
+  const newNote = useCallback(
+    async (sectionId?: string | null) => {
+      try {
+        const sec = sectionId !== undefined ? sectionId : secFilter.kind === "section" ? secFilter.id : null;
+        const n = await api.createNote(sec, colorFilter ?? undefined);
+        setNotes((ns) => sortNotes([n, ...ns]));
+        setQuery("");
+        if (sec === null && secFilter.kind === "section") setSecFilter({ kind: "all" });
+        if (sec !== null && secFilter.kind !== "all" && !(secFilter.kind === "section" && secFilter.id === sec))
+          setSecFilter({ kind: "section", id: sec });
+        setFocusNew(n.id);
+        openNote(n.id);
+      } catch (e) {
+        onError(e);
+      }
+    },
+    [secFilter, colorFilter, onError],
+  );
+
+  // Atajos: Ctrl+N nueva nota, Ctrl+K buscar, Alt+J / Alt+K siguiente y anterior.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!e.ctrlKey || e.altKey || e.shiftKey) return;
       const k = e.key.toLowerCase();
-      if (k === "n") {
+      if (e.ctrlKey && !e.altKey && !e.shiftKey && k === "n") {
         e.preventDefault();
         void newNote();
-      } else if (k === "k") {
+      } else if (e.ctrlKey && !e.altKey && !e.shiftKey && k === "k") {
         e.preventDefault();
         searchRef.current?.focus();
         searchRef.current?.select();
+      } else if (e.altKey && !e.ctrlKey && (k === "j" || k === "k") && visible.length > 0 && selected) {
+        e.preventDefault();
+        const i = visible.indexOf(selected) + (k === "j" ? 1 : -1);
+        const next = visible[(i + visible.length) % visible.length];
+        setSelectedId(next.id);
+        setTab("notas");
+        setView("foco");
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [newNote]);
-
-  const sectionsChanged = async () => {
-    await loadSections();
-    await loadNotes();
-  };
+  }, [newNote, visible, selected]);
 
   return (
     <div className="app">
+      <header className="tabs">
+        <span className="brand">Very Sticky Notes</span>
+        <button className={`tab cs${tab === "notas" ? " on" : ""}`} onClick={() => setTab("notas")}>
+          Notas <b>{notes.length}</b>
+        </button>
+        <button className={`tab cs${tab === "papelera" ? " on" : ""}`} onClick={() => setTab("papelera")}>
+          Papelera <b>{trash.length}</b>
+        </button>
+        <span className="sp" />
+        {tab === "notas" && (
+          <span className="seg cs">
+            <button className={`cs${view === "foco" ? " on" : ""}`} onClick={() => setView("foco")}>
+              Foco
+            </button>
+            <button className={`cs${view === "bandas" ? " on" : ""}`} onClick={() => setView("bandas")}>
+              Bandas
+            </button>
+          </span>
+        )}
+        <label className="search cs">
+          <input
+            ref={searchRef}
+            type="search"
+            placeholder="Buscar  Ctrl K"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </label>
+        <button className="new cs" onClick={() => void newNote()} title="Ctrl+N">
+          + Nota
+        </button>
+      </header>
+
       <Sidebar
         sections={sections}
-        scope={scope}
-        onSelect={(s) => {
-          setScope(s);
-          setFocusId(null);
+        bySection={bySection}
+        byColor={byColor}
+        secFilter={secFilter}
+        colorFilter={colorFilter}
+        selectedId={selected?.id ?? null}
+        onSecFilter={(f) => {
+          setSecFilter(f);
+          setTab("notas");
         }}
-        onChanged={sectionsChanged}
+        onColor={setColorFilter}
+        onOpenNote={openNote}
+        onSectionsChanged={reload}
         onError={onError}
       />
 
       <main className="main">
-        <header className="toolbar">
-          <input
-            ref={searchRef}
-            className="search"
-            type="search"
-            placeholder="Buscar (Ctrl+K)"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-          {!inTrash && (
-            <button className="primary" onClick={() => void newNote()} title="Ctrl+N">
-              + Nota
-            </button>
-          )}
-        </header>
-
         {error && (
           <div className="error" role="alert">
             {error}
-            <button className="icon" onClick={() => setError(null)} title="Cerrar">
+            <button onClick={() => setError(null)} title="Cerrar">
               ×
             </button>
           </div>
         )}
 
-        {notes.length === 0 ? (
-          <p className="empty">
-            {query
-              ? "Nada coincide con la búsqueda."
-              : inTrash
-                ? "La papelera está vacía. Las notas se borran solas a los 30 días."
-                : "No hay notas aquí. Crea una con Ctrl+N."}
-          </p>
+        {tab === "papelera" ? (
+          <Trash notes={trash} onChanged={reload} onError={onError} />
+        ) : view === "bandas" ? (
+          <Bands sections={sections} notes={bySection} onOpenNote={openNote} onNewIn={(s) => void newNote(s)} />
+        ) : selected ? (
+          <NoteEditor
+            key={selected.id}
+            note={selected}
+            sections={sections}
+            position={position}
+            total={visible.length}
+            autoFocus={selected.id === focusNew}
+            onSaved={onSaved}
+            onTrashed={onTrashed}
+            onError={onError}
+          />
         ) : (
-          <section className="grid" key={scopeKey(scope)}>
-            {notes.map((n) => (
-              <NoteCard
-                key={n.id}
-                note={n}
-                sections={sections}
-                inTrash={inTrash}
-                autoFocus={n.id === focusId}
-                onStructureChange={() => void loadNotes()}
-                onError={onError}
-              />
-            ))}
-          </section>
+          <p className="empty">
+            {q || colorFilter
+              ? "Ninguna nota coincide con el filtro."
+              : "No hay notas aquí todavía. Crea una con Ctrl+N o con el botón + Nota."}
+          </p>
         )}
       </main>
     </div>
-  );
-}
-
-interface SidebarProps {
-  sections: Section[];
-  scope: Scope;
-  onSelect: (s: Scope) => void;
-  onChanged: () => Promise<void>;
-  onError: (e: unknown) => void;
-}
-
-function Sidebar({ sections, scope, onSelect, onChanged, onError }: SidebarProps) {
-  const [newName, setNewName] = useState("");
-  const [editing, setEditing] = useState<string | null>(null);
-  const [confirmId, setConfirmId] = useState<string | null>(null);
-  const current = scopeKey(scope);
-
-  const attempt = async (fn: () => Promise<unknown>) => {
-    try {
-      await fn();
-      await onChanged();
-    } catch (e) {
-      onError(e);
-    }
-  };
-
-  const item = (s: Scope, label: string) => (
-    <li>
-      <button
-        className={`nav${current === scopeKey(s) ? " nav--on" : ""}`}
-        onClick={() => onSelect(s)}
-      >
-        {label}
-      </button>
-    </li>
-  );
-
-  return (
-    <nav className="sidebar">
-      <h1 className="brand">Very Sticky Notes</h1>
-      <ul>
-        {item({ kind: "all" }, "Todas")}
-        {item({ kind: "unsectioned" }, "Sin sección")}
-      </ul>
-
-      <h2 className="sidebar__title">Secciones</h2>
-      <ul>
-        {sections.map((s) => (
-          <li key={s.id} className="section-row">
-            {editing === s.id ? (
-              <input
-                className="section-edit"
-                defaultValue={s.name}
-                autoFocus
-                onBlur={(e) => {
-                  setEditing(null);
-                  const v = e.target.value.trim();
-                  if (v && v !== s.name) void attempt(() => api.renameSection(s.id, v));
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") e.currentTarget.blur();
-                  if (e.key === "Escape") setEditing(null);
-                }}
-              />
-            ) : (
-              <button
-                className={`nav${current === `section:${s.id}` ? " nav--on" : ""}`}
-                onClick={() => onSelect({ kind: "section", id: s.id })}
-                onDoubleClick={() => setEditing(s.id)}
-                title="Doble clic para renombrar"
-              >
-                {s.name}
-              </button>
-            )}
-            {confirmId === s.id ? (
-              <button
-                className="icon danger"
-                title="Las notas quedan sin sección"
-                onBlur={() => setConfirmId(null)}
-                onClick={() =>
-                  void attempt(async () => {
-                    await api.deleteSection(s.id);
-                    setConfirmId(null);
-                    if (current === `section:${s.id}`) onSelect({ kind: "all" });
-                  })
-                }
-              >
-                ¿Borrar?
-              </button>
-            ) : (
-              <button className="icon" title="Borrar sección" onClick={() => setConfirmId(s.id)}>
-                ×
-              </button>
-            )}
-          </li>
-        ))}
-      </ul>
-      <form
-        className="new-section"
-        onSubmit={(e) => {
-          e.preventDefault();
-          const v = newName.trim();
-          if (!v) return;
-          void attempt(async () => {
-            const sec = await api.createSection(v);
-            setNewName("");
-            onSelect({ kind: "section", id: sec.id });
-          });
-        }}
-      >
-        <input
-          placeholder="+ Nueva sección"
-          value={newName}
-          onChange={(e) => setNewName(e.target.value)}
-        />
-      </form>
-
-      <ul className="sidebar__bottom">{item({ kind: "trash" }, "🗑 Papelera")}</ul>
-    </nav>
   );
 }

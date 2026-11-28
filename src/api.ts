@@ -3,6 +3,42 @@ import { invoke } from "@tauri-apps/api/core";
 export const COLORS = ["yellow", "pink", "blue", "green", "orange", "purple"] as const;
 export type Color = (typeof COLORS)[number];
 
+export const COLOR_NAMES: Record<Color, string> = {
+  yellow: "Mostaza",
+  pink: "Rosa",
+  blue: "Acero",
+  green: "Salvia",
+  orange: "Teja",
+  purple: "Ciruela",
+};
+
+/** El texto de una nota se muestra como título (primera línea) y cuerpo (el resto). */
+export function splitText(text: string): [string, string] {
+  const i = text.indexOf("\n");
+  return i < 0 ? [text, ""] : [text.slice(0, i), text.slice(i + 1)];
+}
+
+export function joinText(title: string, body: string): string {
+  return body ? `${title}\n${body}` : title;
+}
+
+export function noteTitle(n: Note): string {
+  return splitText(n.text)[0].trim() || "Nota sin título";
+}
+
+/** Mismo orden que el núcleo: fijadas primero y luego las más nuevas. */
+export function sortNotes(notes: Note[]): Note[] {
+  return [...notes].sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.createdAt - a.createdAt);
+}
+
+export function matchesQuery(n: Note, q: string): boolean {
+  if (!q) return true;
+  const needle = q.toLowerCase();
+  return (
+    n.text.toLowerCase().includes(needle) || n.checklist.some((i) => i.text.toLowerCase().includes(needle))
+  );
+}
+
 export interface Section {
   id: string;
   name: string;
