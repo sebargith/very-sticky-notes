@@ -48,6 +48,13 @@ export function NoteEditor({ note, sections, position, total, autoFocus, onSaved
 
   useEffect(() => () => void flush(), [flush]);
 
+  // Si la otra ventana cambió esta nota y aquí no hay cambios pendientes, se adopta la versión nueva.
+  useEffect(() => {
+    if (dirty.current || note.updatedAt === draftRef.current.updatedAt) return;
+    draftRef.current = note;
+    setDraft(note);
+  }, [note]);
+
   // El cuerpo crece con el texto, como un documento.
   useLayoutEffect(() => {
     const el = bodyRef.current;

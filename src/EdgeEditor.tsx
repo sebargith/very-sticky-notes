@@ -38,6 +38,13 @@ export function EdgeEditor({ note, sections, autoFocus, onBack, onSaved, onTrash
 
   useEffect(() => () => void flush(), [flush]);
 
+  // Si la otra ventana cambió esta nota y aquí no hay cambios pendientes, se adopta la versión nueva.
+  useEffect(() => {
+    if (dirty.current || note.updatedAt === draftRef.current.updatedAt) return;
+    draftRef.current = note;
+    setDraft(note);
+  }, [note]);
+
   useLayoutEffect(() => {
     const el = bodyRef.current;
     if (!el) return;
