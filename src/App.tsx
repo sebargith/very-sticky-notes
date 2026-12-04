@@ -5,6 +5,7 @@ import { NoteEditor } from "./NoteEditor";
 import { Sidebar, type SecFilter } from "./Sidebar";
 import { Trash } from "./Trash";
 import { notifyChanged, onChanged, onEvent } from "./sync";
+import { UpdateBanner } from "./UpdateBanner";
 
 type Tab = "notas" | "papelera";
 type View = "foco" | "bandas";
@@ -24,6 +25,8 @@ export default function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [focusNew, setFocusNew] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** En pantallas estrechas (celular) la barra lateral es un panel que se abre con ☰. */
+  const [drawer, setDrawer] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
 
   const onError = useCallback((e: unknown) => setError(String(e)), []);
@@ -144,8 +147,11 @@ export default function App() {
   }, [newNote, visible, selected]);
 
   return (
-    <div className="app">
+    <div className={`app${drawer ? " drawer" : ""}`}>
       <header className="tabs">
+        <button className="menu cs" onClick={() => setDrawer(!drawer)} title="Secciones y colores" aria-label="Menú">
+          ☰
+        </button>
         <span className="brand">Very Sticky Notes</span>
         <button className={`tab cs${tab === "notas" ? " on" : ""}`} onClick={() => setTab("notas")}>
           Notas <b>{notes.length}</b>
@@ -173,8 +179,8 @@ export default function App() {
             onChange={(e) => setQuery(e.target.value)}
           />
         </label>
-        <button className="new cs" onClick={() => void newNote()} title="Ctrl+N">
-          + Nota
+        <button className="new cs" onClick={() => void newNote()} title="Nota nueva (Ctrl+N)">
+          +<span className="lbl"> Nota</span>
         </button>
       </header>
 
@@ -190,12 +196,17 @@ export default function App() {
           setTab("notas");
         }}
         onColor={setColorFilter}
-        onOpenNote={openNote}
+        onOpenNote={(id) => {
+          openNote(id);
+          setDrawer(false);
+        }}
         onSectionsChanged={reloadAndNotify}
         onError={onError}
       />
+      {drawer && <div className="scrim" onClick={() => setDrawer(false)} />}
 
       <main className="main">
+        <UpdateBanner />
         {error && (
           <div className="error" role="alert">
             {error}

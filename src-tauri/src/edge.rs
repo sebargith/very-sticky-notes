@@ -1,6 +1,6 @@
 //! Pestaña en el borde de la pantalla: ventana propia, siempre encima y sin barra de tareas.
 //!
-//! Plegada es una lengüeta estrecha pegada al borde derecho; desplegada, un panel de notas.
+//! Plegada es una lengüeta horizontal sobre la barra de tareas; desplegada, un panel de notas.
 //! Se oculta mientras otra aplicación está en pantalla completa en el mismo monitor.
 
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
@@ -9,11 +9,11 @@ use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager};
 
 pub const LABEL: &str = "edge";
 
-/// Tamaños lógicos (incluyen el margen para la sombra dura del lado izquierdo).
-const COLLAPSED: (f64, f64) = (24.0, 84.0);
+/// Tamaños lógicos (incluyen el margen para la sombra dura).
+const COLLAPSED: (f64, f64) = (84.0, 24.0);
 const EXPANDED: (f64, f64) = (372.0, 540.0);
-/// Altura del centro de la lengüeta, como fracción del área de trabajo.
-const ANCHOR: f64 = 0.28;
+/// Deja libre el lateral donde suele estar la barra de desplazamiento de otras ventanas.
+const RIGHT_MARGIN: f64 = 28.0;
 
 #[derive(Default)]
 pub struct EdgeState {
@@ -26,7 +26,7 @@ pub struct EdgeState {
     last_foreground: AtomicIsize,
 }
 
-/// Coloca la ventana plegada o desplegada, anclada al borde derecho del monitor actual.
+/// Coloca la ventana junto a la esquina inferior derecha del área de trabajo del monitor actual.
 pub fn place(app: &AppHandle, expanded: bool) -> tauri::Result<()> {
     let Some(w) = app.get_webview_window(LABEL) else {
         return Ok(());
@@ -39,19 +39,16 @@ pub fn place(app: &AppHandle, expanded: bool) -> tauri::Result<()> {
     let (ax, ay) = (area.position.x as f64 / scale, area.position.y as f64 / scale);
     let (aw, ah) = (area.size.width as f64 / scale, area.size.height as f64 / scale);
     let (wd, ht) = if expanded { EXPANDED } else { COLLAPSED };
-    let anchor = ay + ah * ANCHOR;
-    let y = if expanded {
-        (anchor - 60.0).clamp(ay, (ay + ah - ht).max(ay))
-    } else {
-        anchor - ht / 2.0
-    };
+    let x = (ax + aw - wd - RIGHT_MARGIN).max(ax);
+    // Apoya la ventana directamente sobre la barra de tareas, sin separación inferior.
+    let y = (ay + ah - ht).max(ay);
     // Al crecer, primero se mueve y luego se agranda; al encoger, al revés: así no asoma fuera de la pantalla.
     if expanded {
-        w.set_position(LogicalPosition::new(ax + aw - wd, y))?;
+        w.set_position(LogicalPosition::new(x, y))?;
         w.set_size(LogicalSize::new(wd, ht))?;
     } else {
         w.set_size(LogicalSize::new(wd, ht))?;
-        w.set_position(LogicalPosition::new(ax + aw - wd, y))?;
+        w.set_position(LogicalPosition::new(x, y))?;
     }
     app.state::<EdgeState>().expanded.store(expanded, Ordering::Relaxed);
     Ok(())
