@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from "react";
+import { getVersion } from "@tauri-apps/api/app";
+import { useEffect, useState, type ReactNode } from "react";
 import { api, COLOR_NAMES, COLORS, noteTitle, type Color, type Note, type Section } from "./api";
 
 export type SecFilter = { kind: "all" } | { kind: "none" } | { kind: "section"; id: string };
@@ -27,6 +28,10 @@ export function Sidebar(p: Props) {
   const [editing, setEditing] = useState<string | null>(null);
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [newName, setNewName] = useState("");
+  const [version, setVersion] = useState("");
+  useEffect(() => {
+    getVersion().then(setVersion, () => {});
+  }, []);
   const current = secKey(p.secFilter);
 
   const attempt = async (fn: () => Promise<unknown>) => {
@@ -195,7 +200,7 @@ export function Sidebar(p: Props) {
 
       <div className="foot">
         <span>{p.bySection.length} notas</span>
-        <span>Alt J / Alt K</span>
+        <span>{version ? `v${version}` : ""}</span>
       </div>
     </aside>
   );
