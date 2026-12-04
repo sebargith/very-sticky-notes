@@ -1,8 +1,10 @@
-//! Persistencia local en SQLite.
+//! Persistencia local en SQLite, con una réplica CRDT para la sincronización.
 //!
-//! MVP: base sin cifrar. SQLCipher y los documentos CRDT llegan en fases posteriores
-//! (ver `docs/DISENO.md`); esta capa es la única que habrá que cambiar.
+//! Las tablas `notes` y `sections` son lo que lee la interfaz. Cada cambio local se escribe
+//! también en la réplica (`replica.rs`); los cambios que llegan de otro dispositivo se fusionan
+//! en la réplica y luego se vuelcan a las tablas. La base aún no está cifrada (SQLCipher después).
 
+use std::collections::HashSet;
 use std::path::Path;
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
@@ -11,11 +13,14 @@ use crate::model::{
     DEFAULT_COLOR, Note, NoteInput, Scope, Section, TRASH_RETENTION_DAYS, is_valid_color, new_id,
     now_ms,
 };
+use crate::replica::{Replica, ReplicaError};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("error de base de datos: {0}")]
     Db(#[from] rusqlite::Error),
+    #[error("{0}")]
+    Replica(#[from] ReplicaError),
     #[error("datos inválidos: {0}")]
     Json(#[from] serde_json::Error),
     #[error("no existe: {0}")]
@@ -53,6 +58,12 @@ CREATE TABLE notes (
     deleted_at  INTEGER
 );
 CREATE INDEX notes_by_section ON notes(section_id, deleted_at);
+"#, r#"
+CREATE TABLE replica (
+    id    INTEGER PRIMARY KEY CHECK (id = 1),
+    peer  INTEGER NOT NULL,
+    doc   BLOB NOT NULL
+);
 "#];
 
 const NOTE_COLUMNS: &str =
@@ -60,6 +71,7 @@ const NOTE_COLUMNS: &str =
 
 pub struct Store {
     conn: Connection,
+    replica: Replica,
 }
 
 impl Store {
@@ -83,7 +95,111 @@ impl Store {
             tx.execute_batch(&format!("PRAGMA user_version = {};", i + 1))?;
             tx.commit()?;
         }
-        Ok(Self { conn })
+        let replica = Self::load_replica(&conn)?;
+        Ok(Self { conn, replica })
+    }
+
+    /// Carga la réplica guardada. La primera vez la crea con un peer al azar y copia en ella
+    /// todo lo que ya había en la base, para que también viaje a los otros dispositivos.
+    fn load_replica(conn: &Connection) -> Result<Replica> {
+        let saved: Option<(i64, Vec<u8>)> = conn
+            .query_row("SELECT peer, doc FROM replica WHERE id = 1", [], |r| Ok((r.get(0)?, r.get(1)?)))
+            .optional()?;
+        if let Some((peer, doc)) = saved {
+            return Ok(Replica::from_snapshot(peer as u64, &doc)?);
+        }
+        // Peer en 63 bits para guardarlo como INTEGER de SQLite sin signo negativo.
+        let peer = rand::random::<u64>() >> 1;
+        let replica = Replica::new(peer)?;
+        let mut stmt = conn.prepare("SELECT id, name, position, created_at, updated_at FROM sections")?;
+        for s in stmt.query_map([], section_from_row)? {
+            replica.put_section(&s?)?;
+        }
+        let mut stmt = conn.prepare(&format!("SELECT {NOTE_COLUMNS} FROM notes"))?;
+        for n in stmt.query_map([], note_from_row)? {
+            replica.put_note(&n??)?;
+        }
+        conn.execute(
+            "INSERT INTO replica (id, peer, doc) VALUES (1, ?1, ?2)",
+            params![peer as i64, replica.snapshot()?],
+        )?;
+        Ok(replica)
+    }
+
+    fn persist_replica(&self) -> Result<()> {
+        self.conn.execute("UPDATE replica SET doc = ?1 WHERE id = 1", [self.replica.snapshot()?])?;
+        Ok(())
+    }
+
+    // ---------- Sincronización ----------
+
+    /// Lo que esta réplica ya tiene, para que el otro dispositivo envíe solo lo que falta.
+    pub fn sync_version(&self) -> Vec<u8> {
+        self.replica.version()
+    }
+
+    pub fn sync_updates_since(&self, their_version: &[u8]) -> Result<Vec<u8>> {
+        Ok(self.replica.updates_since(their_version)?)
+    }
+
+    /// Fusiona cambios de otro dispositivo y reconstruye las tablas. Devuelve si cambió algo.
+    pub fn apply_remote(&mut self, updates: &[u8]) -> Result<bool> {
+        if !self.replica.import(updates)? {
+            return Ok(false);
+        }
+        let sections = self.replica.sections()?;
+        let notes = self.replica.notes()?;
+        let tx = self.conn.transaction()?;
+        let section_ids: HashSet<&str> = sections.iter().map(|s| s.id.as_str()).collect();
+        for s in &sections {
+            tx.execute(
+                "INSERT INTO sections (id, name, position, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT(id) DO UPDATE SET name = ?2, position = ?3, created_at = ?4, updated_at = ?5",
+                params![s.id, s.name, s.position, s.created_at, s.updated_at],
+            )?;
+        }
+        let note_ids: HashSet<&str> = notes.iter().map(|n| n.id.as_str()).collect();
+        for n in &notes {
+            // Una sección borrada en otro dispositivo deja la nota sin sección.
+            let section = n.section_id.as_deref().filter(|id| section_ids.contains(id));
+            let color = if is_valid_color(&n.color) { n.color.as_str() } else { DEFAULT_COLOR };
+            tx.execute(
+                &format!(
+                    "INSERT INTO notes ({NOTE_COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+                     ON CONFLICT(id) DO UPDATE SET section_id = ?2, text = ?3, color = ?4, pinned = ?5,
+                       checklist = ?6, created_at = ?7, updated_at = ?8, deleted_at = ?9"
+                ),
+                params![
+                    n.id,
+                    section,
+                    n.text,
+                    color,
+                    n.pinned,
+                    serde_json::to_string(&n.checklist)?,
+                    n.created_at,
+                    n.updated_at,
+                    n.deleted_at
+                ],
+            )?;
+        }
+        for (table, keep) in [("notes", &note_ids), ("sections", &section_ids)] {
+            let existing: Vec<String> = tx
+                .prepare(&format!("SELECT id FROM {table}"))?
+                .query_map([], |r| r.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+            for id in existing.iter().filter(|id| !keep.contains(id.as_str())) {
+                tx.execute(&format!("DELETE FROM {table} WHERE id = ?1"), [id])?;
+            }
+        }
+        tx.commit()?;
+        self.persist_replica()?;
+        Ok(true)
+    }
+
+    /// Pasa a la réplica el estado actual de una nota.
+    fn record_note(&self, id: &str) -> Result<()> {
+        self.replica.put_note(&self.get_note(id)?)?;
+        self.persist_replica()
     }
 
     // ---------- Secciones ----------
@@ -115,6 +231,8 @@ impl Store {
             "INSERT INTO sections (id, name, position, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5)",
             params![section.id, section.name, section.position, section.created_at, section.updated_at],
         )?;
+        self.replica.put_section(&section)?;
+        self.persist_replica()?;
         Ok(section)
     }
 
@@ -127,19 +245,29 @@ impl Store {
         if changed == 0 {
             return Err(Error::NotFound(format!("sección {id}")));
         }
-        self.conn
-            .query_row(
-                "SELECT id, name, position, created_at, updated_at FROM sections WHERE id = ?1",
-                [id],
-                section_from_row,
-            )
-            .map_err(Into::into)
+        let section = self.conn.query_row(
+            "SELECT id, name, position, created_at, updated_at FROM sections WHERE id = ?1",
+            [id],
+            section_from_row,
+        )?;
+        self.replica.put_section(&section)?;
+        self.persist_replica()?;
+        Ok(section)
     }
 
     /// Borra la sección. Sus notas quedan sin sección (no se pierden).
     pub fn delete_section(&self, id: &str) -> Result<()> {
+        let affected: Vec<String> = self
+            .conn
+            .prepare("SELECT id FROM notes WHERE section_id = ?1")?
+            .query_map([id], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
         self.conn.execute("DELETE FROM sections WHERE id = ?1", [id])?;
-        Ok(())
+        self.replica.remove_section(id)?;
+        for note_id in &affected {
+            self.replica.put_note(&self.get_note(note_id)?)?;
+        }
+        self.persist_replica()
     }
 
     // ---------- Notas ----------
@@ -216,6 +344,8 @@ impl Store {
                 note.updated_at
             ],
         )?;
+        self.replica.put_note(&note)?;
+        self.persist_replica()?;
         Ok(note)
     }
 
@@ -237,6 +367,7 @@ impl Store {
         if changed == 0 {
             return Err(Error::NotFound(format!("nota {}", input.id)));
         }
+        self.record_note(&input.id)?;
         self.get_note(&input.id)
     }
 
@@ -257,16 +388,26 @@ impl Store {
         if changed == 0 {
             return Err(Error::NotFound(format!("nota {id} en la papelera")));
         }
-        Ok(())
+        self.replica.remove_note(id)?;
+        self.persist_replica()
     }
 
     /// Elimina las notas que llevan más de 30 días en la papelera. Devuelve cuántas borró.
     pub fn purge_trash(&self, now: i64) -> Result<usize> {
         let limit = now - TRASH_RETENTION_DAYS * 24 * 60 * 60 * 1000;
-        Ok(self.conn.execute(
-            "DELETE FROM notes WHERE deleted_at IS NOT NULL AND deleted_at < ?1",
-            [limit],
-        )?)
+        let old: Vec<String> = self
+            .conn
+            .prepare("SELECT id FROM notes WHERE deleted_at IS NOT NULL AND deleted_at < ?1")?
+            .query_map([limit], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        for id in &old {
+            self.conn.execute("DELETE FROM notes WHERE id = ?1", [id])?;
+            self.replica.remove_note(id)?;
+        }
+        if !old.is_empty() {
+            self.persist_replica()?;
+        }
+        Ok(old.len())
     }
 
     fn set_deleted(&self, id: &str, deleted_at: Option<i64>) -> Result<()> {
@@ -277,7 +418,7 @@ impl Store {
         if changed == 0 {
             return Err(Error::NotFound(format!("nota {id}")));
         }
-        Ok(())
+        self.record_note(id)
     }
 }
 
@@ -457,6 +598,95 @@ mod tests {
         let s = Store::open(&path).unwrap();
         assert_eq!(s.get_note(&id).unwrap().color, "blue");
         drop(s);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Intercambio completo en los dos sentidos, como hará la sincronización real.
+    fn sync(a: &mut Store, b: &mut Store) {
+        let to_b = a.sync_updates_since(&b.sync_version()).unwrap();
+        let to_a = b.sync_updates_since(&a.sync_version()).unwrap();
+        b.apply_remote(&to_b).unwrap();
+        a.apply_remote(&to_a).unwrap();
+    }
+
+    #[test]
+    fn dos_dispositivos_quedan_iguales() {
+        let mut pc = Store::open_in_memory().unwrap();
+        let mut cel = Store::open_in_memory().unwrap();
+
+        let sec = pc.create_section("Trabajo").unwrap();
+        let n = pc.create_note(Some(&sec.id), None).unwrap();
+        let mut inp = input_from(&n);
+        inp.text = "Informe".into();
+        pc.save_note(&inp).unwrap();
+        let c = cel.create_note(None, Some("pink")).unwrap();
+        sync(&mut pc, &mut cel);
+
+        assert_eq!(cel.list_sections().unwrap()[0].name, "Trabajo");
+        assert_eq!(cel.get_note(&n.id).unwrap().text, "Informe");
+        assert_eq!(cel.get_note(&n.id).unwrap().section_id, Some(sec.id.clone()));
+        assert_eq!(pc.get_note(&c.id).unwrap().color, "pink");
+
+        // Ediciones sin conexión en ambos lados, luego se encuentran.
+        let mut on_pc = input_from(&pc.get_note(&n.id).unwrap());
+        on_pc.text = "Informe trimestral".into();
+        pc.save_note(&on_pc).unwrap();
+        let mut on_cel = input_from(&cel.get_note(&n.id).unwrap());
+        on_cel.text = "Entregar Informe".into();
+        on_cel.pinned = true;
+        cel.save_note(&on_cel).unwrap();
+        sync(&mut pc, &mut cel);
+
+        let a = pc.get_note(&n.id).unwrap();
+        let b = cel.get_note(&n.id).unwrap();
+        assert_eq!(a.text, "Entregar Informe trimestral");
+        assert!(a.pinned);
+        assert_eq!(a.text, b.text);
+        assert_eq!(a.pinned, b.pinned);
+    }
+
+    #[test]
+    fn borrados_y_secciones_viajan() {
+        let mut pc = Store::open_in_memory().unwrap();
+        let mut cel = Store::open_in_memory().unwrap();
+        let sec = pc.create_section("Casa").unwrap();
+        let n = pc.create_note(Some(&sec.id), None).unwrap();
+        let gone = pc.create_note(None, None).unwrap();
+        sync(&mut pc, &mut cel);
+
+        // El celular borra la sección: la nota queda sin sección en ambos.
+        cel.delete_section(&sec.id).unwrap();
+        // El PC manda una nota a la papelera y la borra para siempre.
+        pc.trash_note(&gone.id).unwrap();
+        pc.delete_note_forever(&gone.id).unwrap();
+        sync(&mut pc, &mut cel);
+
+        assert!(pc.list_sections().unwrap().is_empty());
+        assert_eq!(pc.get_note(&n.id).unwrap().section_id, None);
+        assert!(cel.get_note(&gone.id).is_err());
+    }
+
+    #[test]
+    fn notas_previas_entran_en_la_replica() {
+        let dir = std::env::temp_dir().join(format!("vsn-seed-{}", new_id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("notes.db");
+        {
+            // Simula una base creada antes de la sincronización: sin tabla replica.
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(MIGRATIONS[0]).unwrap();
+            conn.execute_batch("PRAGMA user_version = 1;").unwrap();
+            conn.execute(
+                "INSERT INTO notes (id, text, color, pinned, checklist, created_at, updated_at) VALUES ('viejo', 'Hola', 'yellow', 0, '[]', 1, 1)",
+                [],
+            )
+            .unwrap();
+        }
+        let mut old = Store::open(&path).unwrap();
+        let mut fresh = Store::open_in_memory().unwrap();
+        sync(&mut old, &mut fresh);
+        assert_eq!(fresh.get_note("viejo").unwrap().text, "Hola");
+        drop(old);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
