@@ -37,7 +37,8 @@ pub fn serve(app: &tauri::AppHandle) {
     };
     let dir = base.join("updates").join("android");
 
-    // Descubrimiento: responde con el puerto HTTP a quien pregunte en la red local.
+    // Descubrimiento: responde a quien pregunte en la red local por actualizaciones
+    // (puerto HTTP) o por sincronización (puerto de sincronización).
     let disc_dir = dir.clone();
     std::thread::spawn(move || {
         let Ok(sock) = UdpSocket::bind(("0.0.0.0", DISCOVERY_PORT)) else {
@@ -45,8 +46,12 @@ pub fn serve(app: &tauri::AppHandle) {
         };
         let mut buf = [0u8; 64];
         while let Ok((n, from)) = sock.recv_from(&mut buf) {
-            if &buf[..n] == DISCOVERY_ASK && disc_dir.join("manifest.json").exists() {
+            let ask = &buf[..n];
+            if ask == DISCOVERY_ASK && disc_dir.join("manifest.json").exists() {
                 let _ = sock.send_to(format!("{DISCOVERY_ANSWER} {HTTP_PORT}").as_bytes(), from);
+            } else if ask == crate::sync::DISCOVERY_ASK {
+                let answer = format!("{} {}", crate::sync::DISCOVERY_ANSWER, crate::sync::SYNC_PORT);
+                let _ = sock.send_to(answer.as_bytes(), from);
             }
         }
     });

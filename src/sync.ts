@@ -1,11 +1,19 @@
+import { invoke } from "@tauri-apps/api/core";
 import { emit, listen } from "@tauri-apps/api/event";
 
-/** Aviso entre la ventana principal y la pestaña del borde de que las notas cambiaron. */
+/**
+ * Aviso de que las notas cambiaron: entre la ventana principal y la pestaña del borde,
+ * y desde la sincronización con el otro dispositivo (origen "sync", lo emite el núcleo).
+ */
 const EVENT = "notes-changed";
 type Origin = "main" | "edge";
 
+const isAndroid = /Android/i.test(navigator.userAgent);
+
 export function notifyChanged(from: Origin) {
   emit(EVENT, { from }).catch(() => {});
+  // En el celular, cada cambio local pide sincronizar pronto con el PC.
+  if (isAndroid) invoke("sync_now").catch(() => {});
 }
 
 /** Escucha los cambios hechos por la otra ventana. Devuelve la función para dejar de escuchar. */

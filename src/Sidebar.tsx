@@ -1,6 +1,7 @@
 import { getVersion } from "@tauri-apps/api/app";
 import { useEffect, useState, type ReactNode } from "react";
 import { api, COLOR_NAMES, COLORS, noteTitle, type Color, type Note, type Section } from "./api";
+import { SyncPanel } from "./SyncPanel";
 
 export type SecFilter = { kind: "all" } | { kind: "none" } | { kind: "section"; id: string };
 
@@ -198,6 +199,7 @@ export function Sidebar(p: Props) {
         </div>,
       )}
 
+      <SyncPanel />
       <div className="foot">
         <span>{p.bySection.length} notas</span>
         <span>{version ? `v${version}` : ""}</span>

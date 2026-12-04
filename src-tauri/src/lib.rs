@@ -5,6 +5,8 @@ mod edge;
 mod model;
 mod replica;
 mod store;
+mod sync;
+mod sync_service;
 mod update;
 
 use std::sync::Mutex;
@@ -16,11 +18,11 @@ use tauri::WindowEvent;
 use model::{Note, NoteInput, Scope, Section};
 use store::{Result, Store};
 
-struct AppState(Mutex<Store>);
+pub(crate) struct AppState(pub(crate) Mutex<Store>);
 
 impl AppState {
     fn with<T>(&self, f: impl FnOnce(&Store) -> Result<T>) -> Result<T> {
-        // Si otro hilo entrÃ³ en pÃ¡nico con el candado tomado, la conexiÃ³n sigue siendo vÃ¡lida.
+        // Si otro hilo entró en pánico con el candado tomado, la conexión sigue siendo válida.
         let store = self.0.lock().unwrap_or_else(|e| e.into_inner());
         f(&store)
     }
@@ -99,7 +101,7 @@ pub fn run() {
     let builder = builder.plugin(update::installer_plugin());
 
     let builder = builder.setup(|app| {
-        // Las compilaciones de depuraciÃ³n (npm run tauri dev) usan una base aparte, para que
+        // Las compilaciones de depuración (npm run tauri dev) usan una base aparte, para que
         // las pruebas nunca toquen las notas reales.
         let dir = app.path().app_data_dir()?;
         #[cfg(debug_assertions)]
@@ -108,6 +110,7 @@ pub fn run() {
         let store = Store::open(&dir.join("notes.db"))?;
         store.purge_trash(model::now_ms())?;
         app.manage(AppState(Mutex::new(store)));
+        sync_service::init(app.handle(), &dir);
 
         #[cfg(desktop)]
         {
@@ -121,6 +124,9 @@ pub fn run() {
     let builder = builder.invoke_handler(tauri::generate_handler![
         edge::edge_set_expanded,
         edge::show_main,
+        sync_service::sync_status,
+        sync_service::desktop::pair_start,
+        sync_service::desktop::pair_cancel,
         list_sections,
         create_section,
         rename_section,
@@ -137,6 +143,9 @@ pub fn run() {
     let builder = builder.invoke_handler(tauri::generate_handler![
         update::android::update_check,
         update::android::update_install,
+        sync_service::sync_status,
+        sync_service::phone::sync_now,
+        sync_service::phone::pair_join,
         list_sections,
         create_section,
         rename_section,
