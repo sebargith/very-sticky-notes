@@ -1,11 +1,15 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, noteTitle, sortNotes, type Note, type Section } from "./api";
+import { api, noteTitle, sortNotes, splitText, type Note, type Section } from "./api";
 import { EdgeEditor } from "./EdgeEditor";
+import { Icon } from "./icons";
 import { notifyChanged, onChanged, onEvent } from "./sync";
 
 const OPEN_DELAY_MS = 150;
 const CLOSE_DELAY_MS = 400;
+
+const inTab = (n: Note, tab: string) =>
+  tab === "pinned" ? n.pinned : tab === "all" ? true : tab === "none" ? n.sectionId === null : n.sectionId === tab;
 
 /** Pestaña del borde: lengüeta plegada que se despliega al pasar el mouse. */
 export function EdgeApp() {
@@ -101,9 +105,7 @@ export function EdgeApp() {
     { key: "all", label: "Todas" },
   ];
 
-  const list = notes.filter((n) =>
-    tab === "pinned" ? n.pinned : tab === "all" ? true : tab === "none" ? n.sectionId === null : n.sectionId === tab,
-  );
+  const list = notes.filter((n) => inTab(n, tab));
   const current = tabs.find((t) => t.key === tab) ?? tabs[0];
   const pinnedCount = notes.filter((n) => n.pinned).length;
 
@@ -144,6 +146,8 @@ export function EdgeApp() {
 
   const editing = editingId ? notes.find((n) => n.id === editingId) : undefined;
 
+  const countOf = (key: string) => notes.filter((n) => inTab(n, key)).length;
+
   return (
     <div className="edge-root" onMouseEnter={onEnter} onMouseLeave={onLeave}>
       {!expanded ? (
@@ -155,40 +159,43 @@ export function EdgeApp() {
       ) : (
         <div className="epw hs">
           <div className="epanel" ref={panelRef}>
-            <nav className="vt">
-              {tabs.map((t) => (
-                <button
-                  key={t.key}
-                  className={t.key === current.key ? "on" : undefined}
-                  onClick={() => {
-                    setTab(t.key);
-                    setEditingId(null);
-                  }}
-                >
-                  {t.label}
-                </button>
-              ))}
-            </nav>
-            <div className="ep">
-              <div className="top">
-                <b>{current.label}</b>
-                <span>{list.length}</span>
-                <button className="pin cs" title="Nota nueva en esta pestaña" onClick={() => void newNote()}>
-                  + nueva
-                </button>
-                <button
-                  className={`pin cs${pinned ? " on" : ""}`}
-                  title={pinned ? "Soltar: se plegará al salir" : "Dejar abierta"}
-                  onClick={() => setPinned(!pinned)}
-                >
-                  {pinned ? "abierta" : "dejar abierta"}
-                </button>
-              </div>
+            <div className="idxw">
+              <nav
+                className="idx"
+                onWheel={(e) => {
+                  // La rueda del mouse recorre las pestañas de lado.
+                  e.currentTarget.scrollLeft += e.deltaY;
+                }}
+              >
+                {tabs.map((t) => (
+                  <button
+                    key={t.key}
+                    className={t.key === current.key ? "on" : undefined}
+                    onClick={() => {
+                      setTab(t.key);
+                      setEditingId(null);
+                    }}
+                  >
+                    {t.label}
+                    <small>{countOf(t.key)}</small>
+                  </button>
+                ))}
+              </nav>
+              <button
+                className={`keep${pinned ? " on" : ""}`}
+                title={pinned ? "Se queda abierta. Clic para que se pliegue al salir" : "Dejar abierta"}
+                onClick={() => setPinned(!pinned)}
+              >
+                {Icon.lock(pinned)}
+              </button>
+            </div>
+            <div className="page">
               {editing ? (
                 <EdgeEditor
                   key={editing.id}
                   note={editing}
                   sections={sections}
+                  backLabel={current.label}
                   autoFocus={editing.id === focusNew}
                   onBack={() => setEditingId(null)}
                   onSaved={(n) => setNotes((ns) => sortNotes(ns.map((x) => (x.id === n.id ? n : x))))}
@@ -199,36 +206,48 @@ export function EdgeApp() {
                   onOpenBig={openBig}
                 />
               ) : (
-              <>
-              <div className="minis">
-                {list.length === 0 && <p className="none">No hay notas aquí.</p>}
-                {list.map((n) => {
-                  const done = n.checklist.filter((i) => i.done).length;
-                  return (
-                    <button key={n.id} className={`mini hs c-${n.color}`} onClick={() => setEditingId(n.id)} title="Editar aquí">
-                      <div className="in leaf">
-                        {noteTitle(n)}
-                        <small>
-                          {sectionName(n.sectionId)}
-                          {n.checklist.length > 0 ? ` · ${done}/${n.checklist.length}` : ""}
-                        </small>
-                      </div>
+                <>
+                  <div className="grid">
+                    {list.length === 0 && <p className="none">No hay notas aquí.</p>}
+                    {list.map((n) => {
+                      const done = n.checklist.filter((i) => i.done).length;
+                      const body = splitText(n.text)[1].trim();
+                      return (
+                        <button
+                          key={n.id}
+                          className={`sticky c-${n.color}`}
+                          onClick={() => setEditingId(n.id)}
+                          title="Editar aquí"
+                        >
+                          <b>{noteTitle(n)}</b>
+                          {body && <p>{body}</p>}
+                          <small>
+                            {sectionName(n.sectionId)}
+                            {n.checklist.length > 0 ? ` · ${done}/${n.checklist.length}` : ""}
+                          </small>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="cap">
+                    <input
+                      ref={inputRef}
+                      value={text}
+                      placeholder={`Anotar en ${current.label}…`}
+                      onChange={(e) => setText(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") void capture();
+                        if (e.key === "Escape") void collapse();
+                      }}
+                    />
+                    <button
+                      title={text.trim() ? "Guardar la nota" : "Nota nueva en esta pestaña"}
+                      onClick={() => void (text.trim() ? capture() : newNote())}
+                    >
+                      {Icon.plus}
                     </button>
-                  );
-                })}
-              </div>
-              <input
-                ref={inputRef}
-                className="q cs"
-                value={text}
-                placeholder={`anotar en ${current.label.toLowerCase()}…`}
-                onChange={(e) => setText(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") void capture();
-                  if (e.key === "Escape") void collapse();
-                }}
-              />
-              </>
+                  </div>
+                </>
               )}
             </div>
           </div>

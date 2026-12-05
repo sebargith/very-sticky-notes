@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, COLOR_NAMES, COLORS, joinText, splitText, type ChecklistItem, type Note, type Section } from "./api";
+import { Icon } from "./icons";
 import { notifyChanged } from "./sync";
 
 interface Props {
   note: Note;
   sections: Section[];
+  /** Nombre de la pestaña a la que se vuelve. */
+  backLabel: string;
   autoFocus: boolean;
   onBack: () => void;
   onSaved: (n: Note) => void;
@@ -15,7 +18,7 @@ interface Props {
 const SAVE_DELAY_MS = 400;
 
 /** Editor compacto para la pestaña del borde: lo esencial de una nota, guardado automático. */
-export function EdgeEditor({ note, sections, autoFocus, onBack, onSaved, onTrashed, onOpenBig }: Props) {
+export function EdgeEditor({ note, sections, backLabel, autoFocus, onBack, onSaved, onTrashed, onOpenBig }: Props) {
   const [draft, setDraft] = useState(note);
   const draftRef = useRef(note);
   const dirty = useRef(false);
@@ -49,7 +52,7 @@ export function EdgeEditor({ note, sections, autoFocus, onBack, onSaved, onTrash
     const el = bodyRef.current;
     if (!el) return;
     el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 220)}px`;
+    el.style.height = `${el.scrollHeight}px`;
   }, [body]);
 
   const change = (patch: Partial<Note>, now = false) => {
@@ -71,26 +74,45 @@ export function EdgeEditor({ note, sections, autoFocus, onBack, onSaved, onTrash
   const updateItem = (id: string, patch: Partial<ChecklistItem>) =>
     setItems(draftRef.current.checklist.map((i) => (i.id === id ? { ...i, ...patch } : i)));
 
+  const trash = async () => {
+    await flush();
+    try {
+      await api.trashNote(note.id);
+      notifyChanged("edge");
+      onTrashed(note.id);
+    } catch {
+      // Se puede reintentar.
+    }
+  };
+
   return (
     <div className={`ee c-${draft.color}`}>
       <div className="ee-bar">
-        <button className="cs" onClick={() => void flush().then(onBack)} title="Volver a la lista">
-          ‹ volver
+        <button className="back" onClick={() => void flush().then(onBack)} title="Volver a la lista">
+          {Icon.back}
+          {backLabel}
         </button>
         <span className="sp" />
         <button
-          className={`cs${draft.pinned ? " on" : ""}`}
+          className={`iconbtn${draft.pinned ? " on" : ""}`}
           onClick={() => change({ pinned: !draft.pinned }, true)}
-          title="Fijar arriba"
+          title={draft.pinned ? "Fijada. Clic para soltarla" : "Fijar arriba"}
         >
-          {draft.pinned ? "fijada" : "fijar"}
+          {Icon.pin(draft.pinned)}
         </button>
-        <button className="cs" onClick={() => void flush().then(() => onOpenBig(note.id))} title="Abrir en la ventana grande">
-          abrir ↗
+        <button
+          className="iconbtn"
+          onClick={() => void flush().then(() => onOpenBig(note.id))}
+          title="Abrir en la ventana grande"
+        >
+          {Icon.open}
+        </button>
+        <button className="iconbtn danger" onClick={() => void trash()} title="Mandar a la papelera">
+          {Icon.trash}
         </button>
       </div>
 
-      <div className="ee-scroll">
+      <div className="paper">
         <input
           className="ee-title"
           value={title}
@@ -104,7 +126,6 @@ export function EdgeEditor({ note, sections, autoFocus, onBack, onSaved, onTrash
             }
           }}
         />
-        <div className="rule" />
         <textarea
           ref={bodyRef}
           className="ee-body"
@@ -138,14 +159,13 @@ export function EdgeEditor({ note, sections, autoFocus, onBack, onSaved, onTrash
             ))}
           </ul>
         )}
-        <button className="ee-add cs" onClick={addItem}>
+        <button className="ee-add" onClick={addItem}>
           + ítem de lista
         </button>
       </div>
 
       <div className="ee-foot">
         <select
-          className="cs"
           value={draft.sectionId ?? ""}
           onChange={(e) => change({ sectionId: e.target.value || null }, true)}
           title="Sección"
@@ -167,22 +187,6 @@ export function EdgeEditor({ note, sections, autoFocus, onBack, onSaved, onTrash
             />
           ))}
         </span>
-        <button
-          className="trash cs"
-          title="Mandar a la papelera"
-          onClick={async () => {
-            await flush();
-            try {
-              await api.trashNote(note.id);
-              notifyChanged("edge");
-              onTrashed(note.id);
-            } catch {
-              // Se puede reintentar.
-            }
-          }}
-        >
-          papelera
-        </button>
       </div>
     </div>
   );
