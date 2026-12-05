@@ -20,6 +20,12 @@ export const Icon = {
       <path d="M9 3h4v4M13 3L7.5 8.5M11 9.5V13H3V5h3.5" />
     </svg>
   ),
+  /** Dos flechas hacia las esquinas: pasar a la ventana grande. */
+  expand: (
+    <svg className="ico" viewBox="0 0 16 16" {...stroke}>
+      <path d="M9.5 2.5h4v4M13.5 2.5L9 7M6.5 13.5h-4v-4M2.5 13.5L7 9" />
+    </svg>
+  ),
   trash: (
     <svg className="ico" viewBox="0 0 16 16" {...stroke}>
       <path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5" />

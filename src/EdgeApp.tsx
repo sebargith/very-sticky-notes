@@ -8,14 +8,29 @@ import { notifyChanged, onChanged, onEvent } from "./sync";
 const OPEN_DELAY_MS = 150;
 const CLOSE_DELAY_MS = 400;
 
+/** Cuántas notas muestra «Recientes». */
+const RECENT_LIMIT = 20;
+
 const inTab = (n: Note, tab: string) =>
-  tab === "pinned" ? n.pinned : tab === "all" ? true : tab === "none" ? n.sectionId === null : n.sectionId === tab;
+  tab === "recent" || tab === "all"
+    ? true
+    : tab === "pinned"
+      ? n.pinned
+      : tab === "none"
+        ? n.sectionId === null
+        : n.sectionId === tab;
+
+/** Las de la pestaña, en su orden: «Recientes» por última creación o cambio. */
+const listOf = (notes: Note[], tab: string) =>
+  tab === "recent"
+    ? [...notes].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, RECENT_LIMIT)
+    : notes.filter((n) => inTab(n, tab));
 
 /** Pestaña del borde: lengüeta plegada que se despliega al pasar el mouse. */
 export function EdgeApp() {
   const [expanded, setExpanded] = useState(false);
   const [pinned, setPinned] = useState(false);
-  const [tab, setTab] = useState<string>("pinned");
+  const [tab, setTab] = useState<string>("recent");
   const [notes, setNotes] = useState<Note[]>([]);
   const [sections, setSections] = useState<Section[]>([]);
   const [text, setText] = useState("");
@@ -41,6 +56,8 @@ export function EdgeApp() {
   const expand = useCallback(async () => {
     if (state.current.expanded) return;
     state.current.expanded = true;
+    // Al abrirse muestra siempre lo último que escribiste.
+    setTab("recent");
     await invoke("edge_set_expanded", { expanded: true }).catch(() => {});
     setExpanded(true);
     void load();
@@ -61,6 +78,7 @@ export function EdgeApp() {
     const offCapture = onEvent("edge-capture", () => {
       state.current.capturing = true;
       state.current.expanded = true; // Rust ya la desplegó.
+      setTab("recent");
       setExpanded(true);
       void load();
       window.setTimeout(() => inputRef.current?.focus(), 50);
@@ -99,13 +117,14 @@ export function EdgeApp() {
   const sectionName = (id: string | null) => sections.find((s) => s.id === id)?.name ?? "Suelta";
 
   const tabs = [
+    { key: "recent", label: "Recientes" },
     { key: "pinned", label: "Fijadas" },
     ...sections.slice(0, 6).map((s) => ({ key: s.id, label: s.name })),
     { key: "none", label: "Sueltas" },
     { key: "all", label: "Todas" },
   ];
 
-  const list = notes.filter((n) => inTab(n, tab));
+  const list = listOf(notes, tab);
   const current = tabs.find((t) => t.key === tab) ?? tabs[0];
   const pinnedCount = notes.filter((n) => n.pinned).length;
 
@@ -125,8 +144,9 @@ export function EdgeApp() {
     }
   };
 
-  const openBig = (id: string) => {
-    void invoke("show_main", { noteId: id }).catch(() => {});
+  /** Abre la ventana grande; con una nota, la deja abierta en ella. */
+  const openBig = (id?: string) => {
+    void invoke("show_main", { noteId: id ?? null }).catch(() => {});
     void collapse();
   };
 
@@ -177,10 +197,18 @@ export function EdgeApp() {
                     }}
                   >
                     {t.label}
-                    <small>{countOf(t.key)}</small>
+                    {t.key !== "recent" && <small>{countOf(t.key)}</small>}
                   </button>
                 ))}
               </nav>
+              <button
+                className="big"
+                title="Abrir la ventana grande"
+                onClick={() => openBig(editing?.id)}
+              >
+                {Icon.expand}
+                Ampliar
+              </button>
               <button
                 className={`keep${pinned ? " on" : ""}`}
                 title={pinned ? "Se queda abierta. Clic para que se pliegue al salir" : "Dejar abierta"}
@@ -233,7 +261,7 @@ export function EdgeApp() {
                     <input
                       ref={inputRef}
                       value={text}
-                      placeholder={`Anotar en ${current.label}…`}
+                      placeholder={current.key === "recent" ? "Anotar algo nuevo…" : `Anotar en ${current.label}…`}
                       onChange={(e) => setText(e.target.value)}
                       onKeyDown={(e) => {
                         if (e.key === "Enter") void capture();
