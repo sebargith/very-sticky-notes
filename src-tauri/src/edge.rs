@@ -5,7 +5,7 @@
 
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 
-use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize};
 
 pub const LABEL: &str = "edge";
 
@@ -26,6 +26,22 @@ pub struct EdgeState {
     last_foreground: AtomicIsize,
 }
 
+fn anchored_geometry(
+    origin: PhysicalPosition<i32>,
+    area: PhysicalSize<u32>,
+    scale: f64,
+    expanded: bool,
+) -> (PhysicalPosition<i32>, PhysicalSize<u32>) {
+    let (width, height) = if expanded { EXPANDED } else { COLLAPSED };
+    let size = PhysicalSize::new((width * scale).round() as u32, (height * scale).round() as u32);
+    let right_margin = (RIGHT_MARGIN * scale).round() as i32;
+    let position = PhysicalPosition::new(
+        (origin.x + area.width as i32 - size.width as i32 - right_margin).max(origin.x),
+        (origin.y + area.height as i32 - size.height as i32).max(origin.y),
+    );
+    (position, size)
+}
+
 /// Coloca la ventana junto a la esquina inferior derecha del área de trabajo del monitor actual.
 pub fn place(app: &AppHandle, expanded: bool) -> tauri::Result<()> {
     let Some(w) = app.get_webview_window(LABEL) else {
@@ -34,21 +50,27 @@ pub fn place(app: &AppHandle, expanded: bool) -> tauri::Result<()> {
     let Some(m) = w.current_monitor()?.or(w.primary_monitor()?) else {
         return Ok(());
     };
-    let scale = m.scale_factor();
     let area = m.work_area();
-    let (ax, ay) = (area.position.x as f64 / scale, area.position.y as f64 / scale);
-    let (aw, ah) = (area.size.width as f64 / scale, area.size.height as f64 / scale);
-    let (wd, ht) = if expanded { EXPANDED } else { COLLAPSED };
-    let x = (ax + aw - wd - RIGHT_MARGIN).max(ax);
-    // Apoya la ventana directamente sobre la barra de tareas, sin separación inferior.
-    let y = (ay + ah - ht).max(ay);
+    // El origen del escritorio es físico: no depende del DPI que conserve la ventana
+    // después de desconectar un monitor. Solo los tamaños y márgenes se escalan.
+    let (position, size) = anchored_geometry(area.position, area.size, m.scale_factor(), expanded);
+    let move_needed = w.outer_position()? != position;
+    let resize_needed = w.inner_size()? != size;
     // Al crecer, primero se mueve y luego se agranda; al encoger, al revés: así no asoma fuera de la pantalla.
     if expanded {
-        w.set_position(LogicalPosition::new(x, y))?;
-        w.set_size(LogicalSize::new(wd, ht))?;
+        if move_needed {
+            w.set_position(position)?;
+        }
+        if resize_needed {
+            w.set_size(size)?;
+        }
     } else {
-        w.set_size(LogicalSize::new(wd, ht))?;
-        w.set_position(LogicalPosition::new(x, y))?;
+        if resize_needed {
+            w.set_size(size)?;
+        }
+        if move_needed {
+            w.set_position(position)?;
+        }
     }
     app.state::<EdgeState>().expanded.store(expanded, Ordering::Relaxed);
     Ok(())
@@ -128,6 +150,15 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
 
 fn watch(app: &AppHandle) {
     let st = app.state::<EdgeState>();
+    // Reancla al cambiar las pantallas, su escala o el área de trabajo, y recupera
+    // una pestaña que Windows haya dejado fuera de pantalla. Sin cambios no mueve nada.
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        // Lee el estado al ejecutar el reanclaje, no antes de encolarlo, para no
+        // deshacer una orden de despliegue recibida mientras tanto.
+        let expanded = handle.state::<EdgeState>().expanded.load(Ordering::Relaxed);
+        let _ = place(&handle, expanded);
+    });
     let monitor = app
         .get_webview_window(LABEL)
         .and_then(|w| w.current_monitor().ok().flatten())
@@ -137,6 +168,46 @@ fn watch(app: &AppHandle) {
     if fullscreen != st.fullscreen_hidden.load(Ordering::Relaxed) && !st.expanded.load(Ordering::Relaxed) {
         st.fullscreen_hidden.store(fullscreen, Ordering::Relaxed);
         apply_visibility(app);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn laptop_with_scaled_display_stays_above_taskbar() {
+        let (position, size) = anchored_geometry(
+            PhysicalPosition::new(0, 0),
+            PhysicalSize::new(2560, 1540),
+            1.25,
+            false,
+        );
+        assert_eq!(size, PhysicalSize::new(105, 30));
+        assert_eq!(position, PhysicalPosition::new(2420, 1510));
+        assert_eq!(position.y + size.height as i32, 1540);
+    }
+
+    #[test]
+    fn negative_monitor_origin_is_not_scaled() {
+        let (position, size) = anchored_geometry(
+            PhysicalPosition::new(-1920, -200),
+            PhysicalSize::new(1920, 1080),
+            1.5,
+            false,
+        );
+        assert_eq!(size, PhysicalSize::new(126, 36));
+        assert_eq!(position, PhysicalPosition::new(-168, 844));
+    }
+
+    #[test]
+    fn expanding_preserves_bottom_and_right_clearance() {
+        let origin = PhysicalPosition::new(0, 0);
+        let area = PhysicalSize::new(2560, 1540);
+        let (tab_position, tab_size) = anchored_geometry(origin, area, 1.25, false);
+        let (panel_position, panel_size) = anchored_geometry(origin, area, 1.25, true);
+        assert_eq!(tab_position.x + tab_size.width as i32, panel_position.x + panel_size.width as i32);
+        assert_eq!(tab_position.y + tab_size.height as i32, panel_position.y + panel_size.height as i32);
     }
 }
 
