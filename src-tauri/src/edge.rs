@@ -85,6 +85,60 @@ pub fn edge_set_expanded(app: AppHandle, expanded: bool) -> Result<(), String> {
     Ok(())
 }
 
+#[derive(serde::Deserialize)]
+pub struct PanelBounds {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EdgeActivity {
+    pointer_near: bool,
+    focused: bool,
+    outside_click: bool,
+}
+
+fn pointer_in_panel(
+    cursor: PhysicalPosition<f64>,
+    origin: PhysicalPosition<i32>,
+    scale: f64,
+    bounds: &PanelBounds,
+    margin: f64,
+) -> bool {
+    let left = origin.x as f64 + (bounds.x - margin) * scale;
+    let top = origin.y as f64 + (bounds.y - margin) * scale;
+    cursor.x >= left && cursor.x < left + (bounds.width + margin * 2.0) * scale &&
+        cursor.y >= top && cursor.y < top + (bounds.height + margin * 2.0) * scale
+}
+
+/// Solo consulta geometría, foco y botones del mouse; nunca el texto de las notas.
+#[tauri::command]
+pub fn edge_activity(app: AppHandle, bounds: PanelBounds) -> Result<EdgeActivity, String> {
+    if ![bounds.x, bounds.y, bounds.width, bounds.height].iter().all(|v| v.is_finite()) ||
+        bounds.width <= 0.0 || bounds.height <= 0.0
+    {
+        return Err("Límites del panel inválidos".into());
+    }
+    let w = app.get_webview_window(LABEL).ok_or("Panel no disponible")?;
+    let cursor = w.cursor_position().map_err(|e| e.to_string())?;
+    let origin = w.outer_position().map_err(|e| e.to_string())?;
+    let scale = w.scale_factor().map_err(|e| e.to_string())?;
+    let focused = w.is_focused().map_err(|e| e.to_string())?;
+    // Consulta todos los botones en cada muestra, también si están dentro, para
+    // que una pulsación anterior no se interprete como un clic fuera después.
+    let clicked = win::mouse_clicked();
+    Ok(EdgeActivity {
+        pointer_near: pointer_in_panel(cursor, origin, scale, &bounds, 24.0),
+        focused,
+        // Si la ventana tomó el foco, la pulsación pudo ser dentro y el mouse
+        // haberse alejado después. El clic realmente fuera deja la ventana sin foco.
+        outside_click: clicked && !focused && !pointer_in_panel(cursor, origin, scale, &bounds, 0.0),
+    })
+}
+
 /// Muestra la ventana principal y le pide que abra una nota.
 #[tauri::command]
 pub fn show_main(app: AppHandle, note_id: Option<String>) {
@@ -209,6 +263,28 @@ mod tests {
         assert_eq!(tab_position.x + tab_size.width as i32, panel_position.x + panel_size.width as i32);
         assert_eq!(tab_position.y + tab_size.height as i32, panel_position.y + panel_size.height as i32);
     }
+
+    #[test]
+    fn near_panel_is_not_the_same_as_inside_at_scaled_dpi() {
+        let origin = PhysicalPosition::new(100, 200);
+        let bounds = PanelBounds { x: 12.0, y: 0.0, width: 360.0, height: 524.0 };
+        let inside = PhysicalPosition::new(120.0, 300.0);
+        let near = PhysicalPosition::new(585.0, 300.0);
+        let far = PhysicalPosition::new(610.0, 300.0);
+        assert!(pointer_in_panel(inside, origin, 1.25, &bounds, 0.0));
+        assert!(!pointer_in_panel(near, origin, 1.25, &bounds, 0.0));
+        assert!(pointer_in_panel(near, origin, 1.25, &bounds, 24.0));
+        assert!(!pointer_in_panel(far, origin, 1.25, &bounds, 24.0));
+    }
+
+    #[test]
+    fn transparent_window_margin_is_outside_the_visible_panel() {
+        let origin = PhysicalPosition::new(-1920, 0);
+        let bounds = PanelBounds { x: 12.0, y: 9.0, width: 360.0, height: 524.0 };
+        let shadow = PhysicalPosition::new(-1910.0, 100.0);
+        assert!(!pointer_in_panel(shadow, origin, 1.5, &bounds, 0.0));
+        assert!(pointer_in_panel(shadow, origin, 1.5, &bounds, 24.0));
+    }
 }
 
 fn return_focus(app: &AppHandle) {
@@ -227,10 +303,17 @@ mod win {
     use windows::Win32::Foundation::{HWND, RECT};
     use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow};
     use windows::Win32::UI::Shell::{QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState};
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_MBUTTON, VK_RBUTTON};
     use windows::Win32::UI::WindowsAndMessaging::{
         GetClassNameW, GetForegroundWindow, GetShellWindow, GetWindowRect, GetWindowThreadProcessId,
         SetForegroundWindow,
     };
+
+    pub fn mouse_clicked() -> bool {
+        let states = [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON]
+            .map(|button| unsafe { GetAsyncKeyState(button.0 as i32) });
+        states.into_iter().any(|state| state != 0)
+    }
 
     /// ¿La ventana en primer plano ocupa todo el monitor donde está la pestaña?
     /// De paso recuerda la última ventana ajena en primer plano.
@@ -290,6 +373,10 @@ mod win {
 #[cfg(not(windows))]
 mod win {
     use std::sync::atomic::AtomicIsize;
+
+    pub fn mouse_clicked() -> bool {
+        false
+    }
 
     pub fn foreground_is_fullscreen(_: Option<(i32, i32)>, _: &AtomicIsize) -> bool {
         false

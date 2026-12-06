@@ -2,11 +2,18 @@ import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, noteTitle, sortNotes, splitText, type Note, type Section } from "./api";
 import { EdgeEditor } from "./EdgeEditor";
+import { shouldCollapse } from "./edgeInteraction";
 import { Icon } from "./icons";
 import { notifyChanged, onChanged, onEvent } from "./sync";
 
 const OPEN_DELAY_MS = 150;
-const CLOSE_DELAY_MS = 400;
+const ACTIVITY_INTERVAL_MS = 100;
+
+interface EdgeActivity {
+  pointerNear: boolean;
+  focused: boolean;
+  outsideClick: boolean;
+}
 
 /** Cuántas notas muestra «Recientes». */
 const RECENT_LIMIT = 20;
@@ -38,10 +45,12 @@ export function EdgeApp() {
   const [focusNew, setFocusNew] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
-  const timers = useRef<{ open?: number; close?: number }>({});
-  const state = useRef({ expanded: false, pinned: false, capturing: false, text: "" });
+  const timers = useRef<{ open?: number }>({});
+  const lastNearAt = useRef(0);
+  const lastInputAt = useRef(-Infinity);
+  const pointerInside = useRef(false);
+  const state = useRef({ expanded: false, pinned: false, capturing: false });
   state.current.pinned = pinned;
-  state.current.text = text;
 
   const load = useCallback(async () => {
     try {
@@ -56,9 +65,14 @@ export function EdgeApp() {
   const expand = useCallback(async () => {
     if (state.current.expanded) return;
     state.current.expanded = true;
-    // Al abrirse muestra siempre lo último que escribiste.
+    // Cada apertura empieza en la lista, nunca en el editor anterior.
     setTab("recent");
+    setEditingId(null);
+    setFocusNew(null);
+    lastNearAt.current = performance.now();
+    lastInputAt.current = -Infinity;
     await invoke("edge_set_expanded", { expanded: true }).catch(() => {});
+    if (!state.current.expanded) return;
     setExpanded(true);
     void load();
   }, [load]);
@@ -67,7 +81,12 @@ export function EdgeApp() {
     if (!state.current.expanded) return;
     state.current.expanded = false;
     state.current.capturing = false;
+    state.current.pinned = false;
+    window.clearTimeout(timers.current.open);
+    setPinned(false);
     setExpanded(false);
+    setEditingId(null);
+    setFocusNew(null);
     inputRef.current?.blur();
     await invoke("edge_set_expanded", { expanded: false }).catch(() => {});
   }, []);
@@ -79,9 +98,15 @@ export function EdgeApp() {
       state.current.capturing = true;
       state.current.expanded = true; // Rust ya la desplegó.
       setTab("recent");
+      setEditingId(null);
+      setFocusNew(null);
+      lastNearAt.current = performance.now();
+      lastInputAt.current = performance.now();
       setExpanded(true);
       void load();
-      window.setTimeout(() => inputRef.current?.focus(), 50);
+      window.setTimeout(() => {
+        if (state.current.expanded) inputRef.current?.focus();
+      }, 50);
     });
     // Al pasar a otra aplicación (clic fuera), la pestaña se pliega salvo que esté fijada.
     const onBlur = () => {
@@ -95,24 +120,66 @@ export function EdgeApp() {
     };
   }, [load, collapse]);
 
+  useEffect(() => {
+    if (!expanded) return;
+    let cancelled = false;
+    let busy = false;
+    let primed = false;
+
+    const check = async () => {
+      if (busy) return;
+      const rect = panelRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      busy = true;
+      let activity: EdgeActivity;
+      try {
+        activity = await invoke<EdgeActivity>("edge_activity", {
+          bounds: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
+        });
+      } catch {
+        // Si falla la consulta nativa, salir del DOM todavía permite plegar el panel.
+        activity = { pointerNear: pointerInside.current, focused: document.hasFocus(), outsideClick: false };
+      } finally {
+        busy = false;
+      }
+      if (cancelled || !state.current.expanded) return;
+      const now = performance.now();
+      if (activity.pointerNear) lastNearAt.current = now;
+      const active = document.activeElement;
+      const editableFocused = !!active && !!panelRef.current?.contains(active) &&
+        (active.matches("input, textarea, select") || (active instanceof HTMLElement && active.isContentEditable));
+      const close = shouldCollapse({
+        now, lastNearAt: lastNearAt.current, lastInputAt: lastInputAt.current,
+        pointerNear: activity.pointerNear, windowFocused: activity.focused,
+        editableFocused, outsideClick: primed && activity.outsideClick,
+        pinned: state.current.pinned,
+      });
+      // Descarta el estado de botones previo a esta apertura.
+      primed = true;
+      if (close) void collapse();
+    };
+
+    void check();
+    const timer = window.setInterval(() => void check(), ACTIVITY_INTERVAL_MS);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [expanded, collapse]);
+
   const onEnter = () => {
-    window.clearTimeout(timers.current.close);
+    pointerInside.current = true;
+    lastNearAt.current = performance.now();
+    window.clearTimeout(timers.current.open);
     if (!state.current.expanded) timers.current.open = window.setTimeout(() => void expand(), OPEN_DELAY_MS);
   };
 
   const onLeave = () => {
+    pointerInside.current = false;
     window.clearTimeout(timers.current.open);
-    timers.current.close = window.setTimeout(() => {
-      const s = state.current;
-      // Si estás escribiendo en la pestaña, no se pliega al salir el mouse (sí al hacer clic en otra app).
-      const a = document.activeElement;
-      const typing =
-        !!a && !!panelRef.current?.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) &&
-        (a !== inputRef.current || s.text.trim() !== "");
-      if (s.pinned || s.capturing || typing) return;
-      void collapse();
-    }, CLOSE_DELAY_MS);
   };
+
+  const markInputActivity = () => { lastInputAt.current = performance.now(); };
 
   const sectionName = (id: string | null) => sections.find((s) => s.id === id)?.name ?? "Suelta";
 
@@ -169,7 +236,14 @@ export function EdgeApp() {
   const countOf = (key: string) => notes.filter((n) => inTab(n, key)).length;
 
   return (
-    <div className="edge-root" onMouseEnter={onEnter} onMouseLeave={onLeave}>
+    <div
+      className="edge-root"
+      onMouseEnter={onEnter}
+      onMouseLeave={onLeave}
+      onInputCapture={markInputActivity}
+      onKeyDownCapture={markInputActivity}
+      onFocusCapture={markInputActivity}
+    >
       {!expanded ? (
         <div className="ctabw hs">
           <div className="ctab" title={`${pinnedCount} fijadas`}>

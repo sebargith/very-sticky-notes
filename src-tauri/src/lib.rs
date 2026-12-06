@@ -123,6 +123,7 @@ pub fn run() {
     #[cfg(desktop)]
     let builder = builder.invoke_handler(tauri::generate_handler![
         edge::edge_set_expanded,
+        edge::edge_activity,
         edge::show_main,
         sync_service::sync_status,
         sync_service::desktop::pair_start,
