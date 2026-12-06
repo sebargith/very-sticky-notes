@@ -2,13 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, matchesQuery, sortNotes, type Color, type Note, type Section } from "./api";
 import { Bands } from "./Bands";
 import { NoteEditor } from "./NoteEditor";
+import { RecentNotes } from "./RecentNotes";
 import { Sidebar, type SecFilter } from "./Sidebar";
 import { Trash } from "./Trash";
 import { notifyChanged, onChanged, onEvent } from "./sync";
-import { UpdateBanner } from "./UpdateBanner";
+import { isAndroid, UpdateBanner } from "./UpdateBanner";
 
 type Tab = "notas" | "papelera";
-type View = "foco" | "bandas";
+type View = "foco" | "bandas" | "recientes";
 
 const inSection = (n: Note, f: SecFilter) =>
   f.kind === "all" ? true : f.kind === "none" ? n.sectionId === null : n.sectionId === f.id;
@@ -18,7 +19,9 @@ export default function App() {
   const [notes, setNotes] = useState<Note[]>([]);
   const [trash, setTrash] = useState<Note[]>([]);
   const [tab, setTab] = useState<Tab>("notas");
-  const [view, setView] = useState<View>("foco");
+  const [view, setView] = useState<View>(isAndroid ? "recientes" : "foco");
+  const [recentTab, setRecentTab] = useState("recent");
+  const [recentText, setRecentText] = useState("");
   const [secFilter, setSecFilter] = useState<SecFilter>({ kind: "all" });
   const [colorFilter, setColorFilter] = useState<Color | null>(null);
   const [query, setQuery] = useState("");
@@ -90,6 +93,10 @@ export default function App() {
   const onTrashed = useCallback(
     (id: string) => {
       setNotes((ns) => ns.filter((x) => x.id !== id));
+      if (isAndroid) {
+        setView("recientes");
+        setSelectedId(null);
+      }
       notifyChanged("main");
       void api.listNotes({ kind: "trash" }, "").then(setTrash, onError);
     },
@@ -103,10 +110,11 @@ export default function App() {
   };
 
   const newNote = useCallback(
-    async (sectionId?: string | null) => {
+    async (sectionId?: string | null, pinned = false) => {
       try {
         const sec = sectionId !== undefined ? sectionId : secFilter.kind === "section" ? secFilter.id : null;
-        const n = await api.createNote(sec, colorFilter ?? undefined);
+        let n = await api.createNote(sec, colorFilter ?? undefined);
+        if (pinned) n = await api.saveNote({ ...n, pinned: true });
         setNotes((ns) => sortNotes([n, ...ns]));
         notifyChanged("main");
         setQuery("");
@@ -121,6 +129,28 @@ export default function App() {
     },
     [secFilter, colorFilter, onError],
   );
+
+  const showRecents = () => {
+    setTab("notas");
+    setView("recientes");
+    setRecentTab("recent");
+    setSecFilter({ kind: "all" });
+    setSelectedId(null);
+    setFocusNew(null);
+  };
+
+  const captureRecent = async (text: string, sectionId: string | null, pinned: boolean) => {
+    try {
+      const created = await api.createNote(sectionId, colorFilter ?? undefined);
+      const note = await api.saveNote({ ...created, text, pinned });
+      setNotes((ns) => sortNotes([note, ...ns.filter((item) => item.id !== note.id)]));
+      notifyChanged("main");
+      return true;
+    } catch (e) {
+      onError(e);
+      return false;
+    }
+  };
 
   // Atajos: Ctrl+N nueva nota, Ctrl+K buscar, Alt+J / Alt+K siguiente y anterior.
   useEffect(() => {
@@ -147,14 +177,14 @@ export default function App() {
   }, [newNote, visible, selected]);
 
   return (
-    <div className={`app${drawer ? " drawer" : ""}`}>
+    <div className={`app${isAndroid ? " mobile" : ""}${drawer ? " drawer" : ""}`}>
       <header className="tabs">
         <button className="menu cs" onClick={() => setDrawer(!drawer)} title="Secciones y colores" aria-label="Menú">
           ☰
         </button>
         <span className="brand">Very Sticky Notes</span>
-        <button className={`tab cs${tab === "notas" ? " on" : ""}`} onClick={() => setTab("notas")}>
-          Notas <b>{notes.length}</b>
+        <button className={`tab cs${tab === "notas" ? " on" : ""}`} onClick={() => isAndroid ? showRecents() : setTab("notas")}>
+          {isAndroid ? (view === "foco" && tab === "notas" ? "← Recientes" : "Recientes") : "Notas"} <b>{notes.length}</b>
         </button>
         <button className={`tab cs${tab === "papelera" ? " on" : ""}`} onClick={() => setTab("papelera")}>
           Papelera <b>{trash.length}</b>
@@ -190,12 +220,23 @@ export default function App() {
         byColor={byColor}
         secFilter={secFilter}
         colorFilter={colorFilter}
-        selectedId={selected?.id ?? null}
+        selectedId={view === "recientes" ? null : selected?.id ?? null}
         onSecFilter={(f) => {
           setSecFilter(f);
           setTab("notas");
+          if (isAndroid) {
+            setRecentTab(f.kind === "section" ? f.id : f.kind === "none" ? "none" : "all");
+            setView("recientes");
+            setDrawer(false);
+          }
         }}
-        onColor={setColorFilter}
+        onColor={(color) => {
+          setColorFilter(color);
+          if (isAndroid) {
+            setView("recientes");
+            setDrawer(false);
+          }
+        }}
         onOpenNote={(id) => {
           openNote(id);
           setDrawer(false);
@@ -218,6 +259,21 @@ export default function App() {
 
         {tab === "papelera" ? (
           <Trash notes={trash} onChanged={reloadAndNotify} onError={onError} />
+        ) : view === "recientes" ? (
+          <RecentNotes
+            notes={bySection}
+            sections={sections}
+            tab={recentTab}
+            text={recentText}
+            onText={setRecentText}
+            onTab={(key) => {
+              setRecentTab(key);
+              setSecFilter(sections.some((section) => section.id === key) ? { kind: "section", id: key } : key === "none" ? { kind: "none" } : { kind: "all" });
+            }}
+            onOpenNote={openNote}
+            onNewNote={newNote}
+            onCapture={captureRecent}
+          />
         ) : view === "bandas" ? (
           <Bands sections={sections} notes={bySection} onOpenNote={openNote} onNewIn={(s) => void newNote(s)} />
         ) : selected ? (

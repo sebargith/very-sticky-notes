@@ -1,6 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, noteTitle, sortNotes, splitText, type Note, type Section } from "./api";
+import { api, sortNotes, type Note, type Section } from "./api";
+import { CompactNoteGrid } from "./CompactNoteGrid";
+import { noteInCompactTab, notesForCompactTab } from "./compactNotes";
 import { EdgeEditor } from "./EdgeEditor";
 import { shouldCollapse } from "./edgeInteraction";
 import { Icon } from "./icons";
@@ -14,24 +16,6 @@ interface EdgeActivity {
   focused: boolean;
   outsideClick: boolean;
 }
-
-/** Cuántas notas muestra «Recientes». */
-const RECENT_LIMIT = 20;
-
-const inTab = (n: Note, tab: string) =>
-  tab === "recent" || tab === "all"
-    ? true
-    : tab === "pinned"
-      ? n.pinned
-      : tab === "none"
-        ? n.sectionId === null
-        : n.sectionId === tab;
-
-/** Las de la pestaña, en su orden: «Recientes» por última creación o cambio. */
-const listOf = (notes: Note[], tab: string) =>
-  tab === "recent"
-    ? [...notes].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, RECENT_LIMIT)
-    : notes.filter((n) => inTab(n, tab));
 
 /** Pestaña del borde: lengüeta plegada que se despliega al pasar el mouse. */
 export function EdgeApp() {
@@ -181,8 +165,6 @@ export function EdgeApp() {
 
   const markInputActivity = () => { lastInputAt.current = performance.now(); };
 
-  const sectionName = (id: string | null) => sections.find((s) => s.id === id)?.name ?? "Suelta";
-
   const tabs = [
     { key: "recent", label: "Recientes" },
     { key: "pinned", label: "Fijadas" },
@@ -191,7 +173,7 @@ export function EdgeApp() {
     { key: "all", label: "Todas" },
   ];
 
-  const list = listOf(notes, tab);
+  const list = notesForCompactTab(notes, tab);
   const current = tabs.find((t) => t.key === tab) ?? tabs[0];
   const pinnedCount = notes.filter((n) => n.pinned).length;
 
@@ -233,7 +215,7 @@ export function EdgeApp() {
 
   const editing = editingId ? notes.find((n) => n.id === editingId) : undefined;
 
-  const countOf = (key: string) => notes.filter((n) => inTab(n, key)).length;
+  const countOf = (key: string) => notes.filter((n) => noteInCompactTab(n, key)).length;
 
   return (
     <div
@@ -309,28 +291,7 @@ export function EdgeApp() {
                 />
               ) : (
                 <>
-                  <div className="grid">
-                    {list.length === 0 && <p className="none">No hay notas aquí.</p>}
-                    {list.map((n) => {
-                      const done = n.checklist.filter((i) => i.done).length;
-                      const body = splitText(n.text)[1].trim();
-                      return (
-                        <button
-                          key={n.id}
-                          className={`sticky c-${n.color}`}
-                          onClick={() => setEditingId(n.id)}
-                          title="Editar aquí"
-                        >
-                          <b>{noteTitle(n)}</b>
-                          {body && <p>{body}</p>}
-                          <small>
-                            {sectionName(n.sectionId)}
-                            {n.checklist.length > 0 ? ` · ${done}/${n.checklist.length}` : ""}
-                          </small>
-                        </button>
-                      );
-                    })}
-                  </div>
+                  <CompactNoteGrid notes={list} sections={sections} onOpenNote={setEditingId} />
                   <div className="cap">
                     <input
                       ref={inputRef}

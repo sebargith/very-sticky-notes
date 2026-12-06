@@ -820,7 +820,8 @@ html.edge body {
   overflow: hidden;
 }
 
-.edge-root .ico {
+.edge-root .ico,
+.recent-view .ico {
   width: 16px;
   height: 16px;
   display: block;
@@ -828,14 +829,16 @@ html.edge body {
 }
 
 /* Secciones como pestañas de un bloc. */
-.edge-root .idxw {
+.edge-root .idxw,
+.recent-view .idxw {
   display: flex;
   align-items: flex-end;
   padding: 10px 6px 0 10px;
   gap: 4px;
 }
 
-.edge-root .idx {
+.edge-root .idx,
+.recent-view .idx {
   flex: 1;
   min-width: 0;
   display: flex;
@@ -844,11 +847,13 @@ html.edge body {
   scrollbar-width: none;
 }
 
-.edge-root .idx::-webkit-scrollbar {
+.edge-root .idx::-webkit-scrollbar,
+.recent-view .idx::-webkit-scrollbar {
   display: none;
 }
 
-.edge-root .idx button {
+.edge-root .idx button,
+.recent-view .idx button {
   flex: none;
   padding: 7px 10px 9px;
   border-radius: 8px 8px 0 0;
@@ -858,18 +863,21 @@ html.edge body {
   transition: background 0.12s, color 0.12s;
 }
 
-.edge-root .idx button:hover {
+.edge-root .idx button:hover,
+.recent-view .idx button:hover {
   color: var(--frame-ink);
   background: var(--frame-field);
 }
 
-.edge-root .idx button small {
+.edge-root .idx button small,
+.recent-view .idx button small {
   font-size: 11px;
   opacity: 0.7;
   margin-left: 4px;
 }
 
-.edge-root .idx button.on {
+.edge-root .idx button.on,
+.recent-view .idx button.on {
   background: var(--sheet);
   color: var(--ink);
   font-weight: 600;
@@ -913,7 +921,8 @@ html.edge body {
   color: var(--accent);
 }
 
-.edge-root .page {
+.edge-root .page,
+.recent-view .page {
   flex: 1;
   min-height: 0;
   display: flex;
@@ -924,7 +933,8 @@ html.edge body {
 }
 
 /* Lista: notas como fichas en dos columnas. */
-.edge-root .grid {
+.edge-root .grid,
+.recent-view .grid {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
@@ -936,7 +946,8 @@ html.edge body {
   align-content: start;
 }
 
-.edge-root .sticky {
+.edge-root .sticky,
+.recent-view .sticky {
   min-height: 108px;
   padding: 9px 11px 9px;
   background: var(--card);
@@ -950,17 +961,20 @@ html.edge body {
   transition: transform 0.12s, box-shadow 0.12s;
 }
 
-.edge-root .sticky:hover {
+.edge-root .sticky:hover,
+.recent-view .sticky:hover {
   transform: translateY(-2px);
   box-shadow: var(--sh-2);
 }
 
-.edge-root .sticky b {
+.edge-root .sticky b,
+.recent-view .sticky b {
   font: 600 14.5px/1.25 var(--f-title);
   overflow-wrap: anywhere;
 }
 
-.edge-root .sticky p {
+.edge-root .sticky p,
+.recent-view .sticky p {
   flex: none;
   margin: 0;
   font: 12.5px/1.4 var(--f-body);
@@ -972,21 +986,24 @@ html.edge body {
   white-space: pre-line;
 }
 
-.edge-root .sticky small {
+.edge-root .sticky small,
+.recent-view .sticky small {
   margin-top: auto;
   padding-top: 4px;
   font-size: 11px;
   color: var(--ink2);
 }
 
-.edge-root .none {
+.edge-root .none,
+.recent-view .none {
   grid-column: 1 / -1;
   color: var(--ink2);
   margin: 18px 4px;
   font-family: var(--f-body);
 }
 
-.edge-root .cap {
+.edge-root .cap,
+.recent-view .cap {
   display: flex;
   gap: 8px;
   align-items: center;
@@ -997,12 +1014,14 @@ html.edge body {
   border: 1px solid transparent;
 }
 
-.edge-root .cap:focus-within {
+.edge-root .cap:focus-within,
+.recent-view .cap:focus-within {
   border-color: var(--accent);
   background: var(--card);
 }
 
-.edge-root .cap input {
+.edge-root .cap input,
+.recent-view .cap input {
   flex: 1;
   min-width: 0;
   padding: 6px 0;
@@ -1011,11 +1030,13 @@ html.edge body {
   background: transparent;
 }
 
-.edge-root .cap input::placeholder {
+.edge-root .cap input::placeholder,
+.recent-view .cap input::placeholder {
   color: var(--ink2);
 }
 
-.edge-root .cap button {
+.edge-root .cap button,
+.recent-view .cap button {
   width: 30px;
   height: 30px;
   border-radius: var(--r-sm);
@@ -1023,6 +1044,48 @@ html.edge body {
   color: var(--on-accent);
   display: grid;
   place-items: center;
+}
+
+/* Inicio móvil: comparte las fichas y pestañas del panel pequeño. */
+.recent-view {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--frame);
+  border-radius: 12px 12px 0 0;
+}
+
+.recent-view .grid {
+  grid-template-columns: repeat(auto-fill, minmax(145px, 1fr));
+  overscroll-behavior: contain;
+}
+
+.recent-view .idx button {
+  min-height: 44px;
+}
+
+.recent-view .cap button {
+  width: 44px;
+  height: 44px;
+}
+
+.recent-view .cap {
+  margin-bottom: max(12px, env(safe-area-inset-bottom));
+}
+
+.app.mobile {
+  height: 100dvh;
+}
+
+.app.mobile .tabs .tab {
+  padding-inline: 8px;
+  font-size: 12px;
+}
+
+.app.mobile .tabs .new {
+  padding-inline: 10px;
 }
 
 /* Editor: la nota es la ficha misma. */
