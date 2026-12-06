@@ -9,6 +9,7 @@ interface Status {
   lastSyncMs: number | null;
   state: "idle" | "syncing" | "ok" | "offline" | "error";
   error: string | null;
+  pairingAvailable?: boolean;
 }
 
 function ago(ms: number | null, now: number): string {
@@ -64,6 +65,7 @@ export function SyncPanel() {
     return (
       <div className="syncp">
         {status.paired && <div className={`sync-line ${status.state}`}>{line}</div>}
+        {status.error && <div className="muted" role="alert">{status.error}</div>}
         {pairing && left > 0 ? (
           <div className="pair-box leaf">
             <span>En el celular, abre ☰ → «Vincular con mi PC» y escribe:</span>
@@ -82,10 +84,15 @@ export function SyncPanel() {
         ) : (
           <button
             className="pair-btn cs"
+            disabled={status.pairingAvailable === false}
             onClick={async () => {
               setMessage(null);
-              setPairing(await invoke("pair_start"));
-              setNow(Date.now());
+              try {
+                setPairing(await invoke("pair_start"));
+                setNow(Date.now());
+              } catch (error) {
+                setMessage(String(error));
+              }
             }}
           >
             {status.paired ? "Vincular otro celular" : "Vincular celular"}
@@ -104,7 +111,7 @@ export function SyncPanel() {
           <button className="link" onClick={() => void invoke("sync_now")}>
             ahora
           </button>
-          <button className="link" onClick={() => { setRelink(true); setMessage(null); }}>
+          <button className="link" disabled={status.pairingAvailable === false} onClick={() => { setRelink(true); setMessage(null); }}>
             Volver a vincular
           </button>
         </div>
@@ -135,9 +142,10 @@ export function SyncPanel() {
             maxLength={7}
             placeholder="código de 6 dígitos"
             value={code}
+            disabled={busy || status.pairingAvailable === false}
             onChange={(e) => setCode(e.target.value)}
           />
-          <button className="pair-btn cs" disabled={busy || code.replace(/\D/g, "").length !== 6}>
+          <button className="pair-btn cs" disabled={busy || status.pairingAvailable === false || code.replace(/\D/g, "").length !== 6}>
             {busy ? "Vinculando…" : "Vincular"}
           </button>
           {status.paired && <button type="button" className="link" disabled={busy} onClick={() => { setRelink(false); setCode(""); }}>Cancelar</button>}

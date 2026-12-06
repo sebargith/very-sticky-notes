@@ -28,11 +28,13 @@ pub struct Status {
     /// "idle", "syncing", "ok", "offline" o "error".
     pub state: &'static str,
     pub error: Option<String>,
+    pub pairing_available: bool,
 }
 
 pub struct SyncState {
     vault_path: PathBuf,
     vault: Mutex<Option<Vault>>,
+    vault_load_failed: bool,
     pair: Arc<Mutex<Option<PairCode>>>,
     status: Mutex<Status>,
     #[cfg_attr(desktop, allow(dead_code))]
@@ -45,6 +47,9 @@ impl SyncState {
     }
 
     fn set_vault(&self, v: Vault) -> sync::Result<()> {
+        if self.vault_load_failed {
+            return Err(sync::SyncError::VaultConfig);
+        }
         v.save(&self.vault_path)?;
         *self.vault.lock().unwrap_or_else(|e| e.into_inner()) = Some(v);
         Ok(())
@@ -80,6 +85,7 @@ fn failure_status(error: Option<&sync::SyncError>) -> (&'static str, &'static st
             ("error", "Los dispositivos no completaron el intercambio. Comprueba que ambos estén actualizados."),
         Some(sync::SyncError::Store(_)) =>
             ("error", "No se pudieron aplicar los cambios recibidos. Intenta sincronizar de nuevo."),
+        Some(sync::SyncError::VaultConfig) => ("error", sync::VAULT_UNAVAILABLE),
     }
 }
 
@@ -108,21 +114,39 @@ mod tests {
 /// Prepara el estado y arranca el servicio según la plataforma.
 pub fn init(app: &AppHandle, data_dir: &std::path::Path) {
     let vault_path = sync::vault_path(data_dir);
-    let vault = Vault::load(&vault_path);
+    #[cfg(desktop)]
+    let loaded = {
+        let name = std::env::var("COMPUTERNAME").unwrap_or_else(|_| "PC".into());
+        Vault::load_or_create(&vault_path, &name).map(Some)
+    };
+    #[cfg(mobile)]
+    let loaded = Vault::load(&vault_path);
+    let (vault, vault_load_failed) = match loaded {
+        Ok(vault) => (vault, false),
+        Err(_) => (None, true),
+    };
     let state = SyncState {
         vault_path,
         status: Mutex::new(Status {
             role: if cfg!(desktop) { "pc" } else { "phone" },
             paired: vault.as_ref().is_some_and(|v| v.peer_name.is_some()),
             peer_name: vault.as_ref().and_then(|v| v.peer_name.clone()),
-            state: "idle",
+            state: if vault_load_failed { "error" } else { "idle" },
+            error: vault_load_failed.then(|| sync::VAULT_UNAVAILABLE.into()),
+            pairing_available: !vault_load_failed,
             ..Default::default()
         }),
         vault: Mutex::new(vault),
+        vault_load_failed,
         pair: Arc::new(Mutex::new(None)),
         poke: Mutex::new(None),
     };
     app.manage(state);
+    if vault_load_failed {
+        // Las notas locales siguen disponibles. No inicia conexiones ni permite
+        // sobrescribir la configuración que no se ha podido cargar.
+        return;
+    }
     #[cfg(desktop)]
     desktop::start(app);
     #[cfg(mobile)]
@@ -147,10 +171,7 @@ pub mod desktop {
 
     pub fn start(app: &AppHandle) {
         let st = app.state::<SyncState>();
-        if st.vault().is_none() {
-            let name = std::env::var("COMPUTERNAME").unwrap_or_else(|_| "PC".into());
-            let _ = st.set_vault(Vault::new(&name));
-        }
+        if st.vault().is_none() { return; }
         let app = app.clone();
         std::thread::spawn(move || {
             let Ok(listener) = TcpListener::bind(("0.0.0.0", sync::SYNC_PORT)) else {
@@ -203,11 +224,14 @@ pub mod desktop {
 
     /// Muestra un código nuevo para vincular un celular (válido 3 minutos, un solo intento).
     #[tauri::command]
-    pub fn pair_start(state: tauri::State<SyncState>) -> PairInfo {
+    pub fn pair_start(state: tauri::State<SyncState>) -> Result<PairInfo, String> {
+        if state.vault_load_failed || state.vault().is_none() {
+            return Err(sync::VAULT_UNAVAILABLE.into());
+        }
         let code = sync::new_pair_code();
         let expires_ms = crate::model::now_ms() + 3 * 60 * 1000;
         *state.pair.lock().unwrap_or_else(|e| e.into_inner()) = Some(PairCode { code: code.clone(), expires_ms });
-        PairInfo { code, expires_ms }
+        Ok(PairInfo { code, expires_ms })
     }
 
     #[tauri::command]
@@ -300,6 +324,9 @@ pub mod phone {
     /// Vincula este celular con el PC usando el código que el PC muestra.
     #[tauri::command]
     pub async fn pair_join(app: AppHandle, code: String) -> Result<(), String> {
+        if app.state::<SyncState>().vault_load_failed {
+            return Err(sync::VAULT_UNAVAILABLE.into());
+        }
         let code: String = code.chars().filter(|c| c.is_ascii_digit()).collect();
         if code.len() != 6 {
             return Err("El código tiene 6 dígitos.".into());

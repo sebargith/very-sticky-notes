@@ -38,6 +38,7 @@ pub const DISCOVERY_ANSWER: &str = "VSN-SYNC";
 const MAGIC_SYNC: &[u8] = b"VSN1S";
 const MAGIC_PAIR: &[u8] = b"VSN1P";
 const MAX_FRAME: usize = 256 * 1024 * 1024;
+pub const VAULT_UNAVAILABLE: &str = "No se pudo cargar la vinculación guardada. No se generó otra clave. Vuelve a abrir la app para reintentar.";
 
 #[derive(Debug, thiserror::Error)]
 pub enum SyncError {
@@ -51,6 +52,8 @@ pub enum SyncError {
     BadCode,
     #[error("{0}")]
     Store(String),
+    #[error("no se pudo cargar la vinculación guardada; no se generó otra clave")]
+    VaultConfig,
 }
 
 pub type Result<T> = std::result::Result<T, SyncError>;
@@ -90,15 +93,76 @@ impl Vault {
         b64().decode(&self.key).ok().and_then(|k| k.try_into().ok()).ok_or(SyncError::Crypto)
     }
 
-    pub fn load(path: &Path) -> Option<Self> {
-        serde_json::from_slice(&std::fs::read(path).ok()?).ok()
+    fn marker_path(path: &Path) -> PathBuf {
+        path.with_extension("initialized")
+    }
+
+    fn mark_initialized(path: &Path) -> Result<()> {
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(Self::marker_path(path)) {
+            Ok(file) => file.sync_all().map_err(SyncError::Io),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
+            Err(error) => Err(SyncError::Io(error)),
+        }
+    }
+
+    /// None significa primera ejecución, nunca un error al leer o descifrar la configuración.
+    pub fn load(path: &Path) -> Result<Option<Self>> {
+        let bytes = match std::fs::read(path) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                // Un enlace roto o una ruta que no se puede consultar tampoco son primera ejecución.
+                for candidate in [path.to_path_buf(), Self::marker_path(path)] {
+                    match std::fs::symlink_metadata(candidate) {
+                        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                        _ => return Err(SyncError::VaultConfig),
+                    }
+                }
+                return Ok(None);
+            }
+            Err(_) => return Err(SyncError::VaultConfig),
+        };
+        // El error de serde puede incluir el valor que no pudo interpretar: no se propaga.
+        let vault: Self = serde_json::from_slice(&bytes).map_err(|_| SyncError::VaultConfig)?;
+        vault.key_bytes().map_err(|_| SyncError::VaultConfig)?;
+        Self::mark_initialized(path)?;
+        Ok(Some(vault))
+    }
+
+    /// Solo el PC crea una bóveda al iniciarse. create_new impide pisar otra instancia.
+    pub fn load_or_create(path: &Path, device_name: &str) -> Result<Self> {
+        if let Some(vault) = Self::load(path)? {
+            return Ok(vault);
+        }
+        let vault = Self::new(device_name);
+        let mut file = match std::fs::OpenOptions::new().write(true).create_new(true).open(path) {
+            Ok(file) => file,
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                return Self::load(path)?.ok_or(SyncError::VaultConfig);
+            }
+            Err(error) => return Err(SyncError::Io(error)),
+        };
+        let bytes = serde_json::to_vec_pretty(&vault).map_err(|_| SyncError::VaultConfig)?;
+        file.write_all(&bytes)?;
+        file.sync_all()?;
+        Self::mark_initialized(path)?;
+        Ok(vault)
     }
 
     pub fn save(&self, path: &Path) -> Result<()> {
-        let tmp = path.with_extension("tmp");
-        std::fs::write(&tmp, serde_json::to_vec_pretty(self).map_err(|e| SyncError::Store(e.to_string()))?)?;
-        std::fs::rename(tmp, path)?;
-        Ok(())
+        self.key_bytes().map_err(|_| SyncError::VaultConfig)?;
+        let tmp = path.with_extension(format!("{}.tmp", crate::model::new_id()));
+        let result = (|| -> Result<()> {
+            let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+            file.write_all(&serde_json::to_vec_pretty(self).map_err(|_| SyncError::VaultConfig)?)?;
+            file.sync_all()?;
+            drop(file);
+            std::fs::rename(&tmp, path)?;
+            Self::mark_initialized(path)
+        })();
+        if result.is_err() {
+            let _ = std::fs::remove_file(tmp);
+        }
+        result
     }
 }
 
@@ -399,6 +463,121 @@ mod tests {
 
     fn store() -> Mutex<Store> {
         Mutex::new(Store::open_in_memory().unwrap())
+    }
+
+    struct VaultFixture(PathBuf);
+
+    impl VaultFixture {
+        fn new() -> Self {
+            let dir = std::env::temp_dir().join(format!("vsn-vault-test-{}", crate::model::new_id()));
+            std::fs::create_dir(&dir).unwrap();
+            Self(dir)
+        }
+
+        fn path(&self) -> PathBuf {
+            self.0.join("vault.json")
+        }
+    }
+
+    impl Drop for VaultFixture {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn primera_ejecucion_crea_una_sola_identidad_y_reiniciar_la_conserva() {
+        let fixture = VaultFixture::new();
+        assert!(Vault::load(&fixture.path()).unwrap().is_none());
+        let first = Vault::load_or_create(&fixture.path(), "PC de prueba").unwrap();
+        let bytes = std::fs::read(fixture.path()).unwrap();
+        let restarted = Vault::load_or_create(&fixture.path(), "Otro nombre").unwrap();
+        assert!(first.key == restarted.key);
+        assert!(first.device_id == restarted.device_id);
+        assert!(std::fs::read(fixture.path()).unwrap() == bytes);
+    }
+
+    #[test]
+    fn archivo_danado_no_es_primera_ejecucion_y_no_se_reemplaza() {
+        let fixture = VaultFixture::new();
+        let damaged = br#"{"key":"valor-inventado","deviceId":42}"#;
+        std::fs::write(fixture.path(), damaged).unwrap();
+        let error = Vault::load(&fixture.path()).err().unwrap();
+        assert!(matches!(error, SyncError::VaultConfig));
+        assert!(!error.to_string().contains("valor-inventado"));
+        assert!(Vault::load_or_create(&fixture.path(), "Prueba").is_err());
+        assert!(std::fs::read(fixture.path()).unwrap() == damaged);
+    }
+
+    #[test]
+    fn llave_invalida_en_json_valido_no_genera_otra() {
+        let fixture = VaultFixture::new();
+        let mut vault = Vault::new("Prueba");
+        vault.key = "dato-inventado-invalido".into();
+        let bytes = serde_json::to_vec(&vault).unwrap();
+        std::fs::write(fixture.path(), &bytes).unwrap();
+        assert!(Vault::load_or_create(&fixture.path(), "Prueba").is_err());
+        assert!(std::fs::read(fixture.path()).unwrap() == bytes);
+    }
+
+    #[test]
+    fn error_de_lectura_no_se_trata_como_ausencia() {
+        let fixture = VaultFixture::new();
+        std::fs::create_dir(fixture.path()).unwrap();
+        assert!(Vault::load(&fixture.path()).is_err());
+        assert!(Vault::load_or_create(&fixture.path(), "Prueba").is_err());
+        assert!(fixture.path().is_dir());
+    }
+
+    #[test]
+    fn ausencia_de_un_archivo_ya_inicializado_no_crea_otra_boveda() {
+        let fixture = VaultFixture::new();
+        Vault::load_or_create(&fixture.path(), "Prueba").unwrap();
+        std::fs::remove_file(fixture.path()).unwrap();
+        assert!(Vault::load_or_create(&fixture.path(), "Prueba").is_err());
+        assert!(!fixture.path().exists());
+    }
+
+    #[test]
+    fn archivo_anterior_al_marcador_conserva_su_identidad() {
+        let fixture = VaultFixture::new();
+        let vault = Vault::new("Prueba");
+        let bytes = serde_json::to_vec(&vault).unwrap();
+        std::fs::write(fixture.path(), &bytes).unwrap();
+        let loaded = Vault::load(&fixture.path()).unwrap().unwrap();
+        assert!(vault.key == loaded.key);
+        assert!(std::fs::read(fixture.path()).unwrap() == bytes);
+        assert!(Vault::marker_path(&fixture.path()).exists());
+    }
+
+    #[test]
+    fn guardar_el_nombre_del_par_conserva_la_llave_tras_reiniciar() {
+        let fixture = VaultFixture::new();
+        let original = Vault::load_or_create(&fixture.path(), "Prueba").unwrap();
+        let mut updated = original.clone();
+        updated.peer_name = Some("Celular de prueba".into());
+        updated.save(&fixture.path()).unwrap();
+        let restarted = Vault::load_or_create(&fixture.path(), "Prueba").unwrap();
+        assert!(restarted.key == original.key);
+        assert!(restarted.device_id == original.device_id);
+        assert!(restarted.peer_name == updated.peer_name);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn fallo_al_reemplazar_el_archivo_conserva_el_original() {
+        let fixture = VaultFixture::new();
+        Vault::load_or_create(&fixture.path(), "Prueba").unwrap();
+        let original = std::fs::read(fixture.path()).unwrap();
+        let permissions = std::fs::metadata(fixture.path()).unwrap().permissions();
+        let mut readonly = permissions.clone();
+        readonly.set_readonly(true);
+        std::fs::set_permissions(fixture.path(), readonly).unwrap();
+        let result = Vault::new("Otra identidad de prueba").save(&fixture.path());
+        std::fs::set_permissions(fixture.path(), permissions).unwrap();
+        assert!(result.is_err());
+        assert!(std::fs::read(fixture.path()).unwrap() == original);
+        assert_eq!(std::fs::read_dir(&fixture.0).unwrap().count(), 2);
     }
 
     /// Levanta un "PC" en un puerto local que atiende una conexión.
