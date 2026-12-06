@@ -452,6 +452,39 @@ mod tests {
     }
 
     #[test]
+    fn nota_creada_en_celular_despues_de_sincronizar_llega_al_pc() {
+        let vault = Vault::new("PC de prueba");
+        let pc = std::sync::Arc::new(store());
+        let phone = store();
+        pc.lock().unwrap().create_note(None, None).unwrap();
+        let pair = std::sync::Arc::new(Mutex::new(None));
+
+        let (addr, server) = serve_once(vault.clone(), pc.clone(), pair.clone());
+        assert!(sync_as_client(addr, &vault, &phone).unwrap());
+        assert!(matches!(server.join().unwrap().unwrap(), Served::Synced { changed: false }));
+
+        let section = phone.lock().unwrap().create_section("Prueba").unwrap();
+        let note = phone.lock().unwrap().create_note(Some(&section.id), Some("green")).unwrap();
+        phone.lock().unwrap().save_note(&NoteInput {
+            id: note.id.clone(), section_id: Some(section.id.clone()),
+            text: "Texto inventado para prueba".into(), color: "green".into(),
+            pinned: false, checklist: vec![],
+        }).unwrap();
+
+        let (addr, server) = serve_once(vault.clone(), pc.clone(), pair.clone());
+        // El celular solo envía cambios: su false no implica que el PC no los recibió.
+        assert!(!sync_as_client(addr, &vault, &phone).unwrap());
+        assert!(matches!(server.join().unwrap().unwrap(), Served::Synced { changed: true }));
+        let received = pc.lock().unwrap().get_note(&note.id).unwrap();
+        assert_eq!(received.section_id, Some(section.id));
+        assert_eq!(received.color, "green");
+
+        let (addr, server) = serve_once(vault.clone(), pc.clone(), pair);
+        assert!(!sync_as_client(addr, &vault, &phone).unwrap());
+        assert!(matches!(server.join().unwrap().unwrap(), Served::Synced { changed: false }));
+    }
+
+    #[test]
     fn codigo_equivocado_no_entrega_la_llave() {
         let pc_vault = Vault::new("PC");
         let pair = std::sync::Arc::new(Mutex::new(Some(PairCode { code: "111111".into(), expires_ms: i64::MAX })));

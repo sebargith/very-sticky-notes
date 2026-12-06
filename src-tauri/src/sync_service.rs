@@ -64,6 +64,47 @@ fn notes_changed(app: &AppHandle) {
     let _ = app.emit("notes-changed", serde_json::json!({ "from": "sync" }));
 }
 
+/// Mensajes fijos: no exponen errores internos, contenido de notas ni material de la bóveda.
+#[cfg_attr(desktop, allow(dead_code))]
+fn failure_status(error: Option<&sync::SyncError>) -> (&'static str, &'static str) {
+    match error {
+        None => ("offline", "No encontré el PC. Comprueba que la app esté abierta y ambos estén en la misma WiFi."),
+        Some(sync::SyncError::Crypto | sync::SyncError::BadCode) =>
+            ("error", "No se pudo verificar la vinculación. Usa «Volver a vincular». Las notas se conservarán."),
+        Some(sync::SyncError::Io(error)) if matches!(error.kind(),
+            std::io::ErrorKind::UnexpectedEof | std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::BrokenPipe) =>
+            ("error", "La conexión con el PC se interrumpió. Si se repite, usa «Volver a vincular»."),
+        Some(sync::SyncError::Io(_)) =>
+            ("offline", "Encontré el PC, pero no pude conectarme. Comprueba la WiFi y que la app del PC siga abierta."),
+        Some(sync::SyncError::Protocol) =>
+            ("error", "Los dispositivos no completaron el intercambio. Comprueba que ambos estén actualizados."),
+        Some(sync::SyncError::Store(_)) =>
+            ("error", "No se pudieron aplicar los cambios recibidos. Intenta sincronizar de nuevo."),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn discovery_and_failed_exchange_have_different_status() {
+        assert_eq!(failure_status(None).0, "offline");
+        let interrupted = sync::SyncError::Io(std::io::ErrorKind::UnexpectedEof.into());
+        assert_eq!(failure_status(Some(&interrupted)).0, "error");
+        assert!(failure_status(Some(&interrupted)).1.contains("vincular"));
+    }
+
+    #[test]
+    fn internal_error_details_never_reach_the_status_message() {
+        let first = sync::SyncError::Store("internal diagnostic A".into());
+        let second = sync::SyncError::Store("internal diagnostic B".into());
+        assert_eq!(failure_status(Some(&first)), failure_status(Some(&second)));
+        assert!(!failure_status(Some(&first)).1.contains("internal"));
+        assert_eq!(failure_status(Some(&sync::SyncError::Crypto)).0, "error");
+    }
+}
+
 /// Prepara el estado y arranca el servicio según la plataforma.
 pub fn init(app: &AppHandle, data_dir: &std::path::Path) {
     let vault_path = sync::vault_path(data_dir);
@@ -217,14 +258,14 @@ pub mod phone {
         let Some(vault) = st.vault() else { return };
         st.update(app, |s| s.state = "syncing");
         let docs = &app.state::<AppState>().0;
-        let mut result = pc.ok_or(()).and_then(|a| sync::sync_as_client(a, &vault, docs).map_err(|_| ()));
-        if result.is_err() {
+        let mut result = pc.map(|address| sync::sync_as_client(address, &vault, docs));
+        if result.as_ref().is_none_or(|result| result.is_err()) {
             // Quizá el PC cambió de dirección: se busca de nuevo.
             *pc = sync::discover();
-            result = pc.ok_or(()).and_then(|a| sync::sync_as_client(a, &vault, docs).map_err(|_| ()));
+            result = pc.map(|address| sync::sync_as_client(address, &vault, docs));
         }
         match result {
-            Ok(changed) => {
+            Some(Ok(changed)) => {
                 st.update(app, |s| {
                     s.state = "ok";
                     s.error = None;
@@ -234,7 +275,13 @@ pub mod phone {
                     notes_changed(app);
                 }
             }
-            Err(()) => st.update(app, |s| s.state = "offline"),
+            failed => {
+                let (state, message) = failure_status(failed.as_ref().and_then(|result| result.as_ref().err()));
+                st.update(app, |s| {
+                    s.state = state;
+                    s.error = Some(message.into());
+                });
+            }
         }
     }
 
@@ -267,6 +314,8 @@ pub mod phone {
             st.update(&app2, |s| {
                 s.paired = true;
                 s.peer_name = peer;
+                s.state = "syncing";
+                s.error = None;
             });
             Ok::<(), String>(())
         })

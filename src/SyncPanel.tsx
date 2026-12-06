@@ -28,6 +28,7 @@ export function SyncPanel() {
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [relink, setRelink] = useState(false);
 
   useEffect(() => {
     invoke<Status>("sync_status").then(setStatus, () => {});
@@ -52,7 +53,11 @@ export function SyncPanel() {
       ? "Sincronizando…"
       : status.state === "offline"
         ? `${peer}: sin conexión · última ${ago(status.lastSyncMs, now)}`
-        : `${peer}: sincronizado ${ago(status.lastSyncMs, now)}`;
+        : status.state === "error"
+          ? `${peer}: no se pudo sincronizar`
+          : status.lastSyncMs
+            ? `${peer}: sincronizado ${ago(status.lastSyncMs, now)}`
+            : `${peer}: esperando sincronización`;
 
   if (status.role === "pc") {
     const left = pairing ? Math.max(0, Math.round((pairing.expiresMs - now) / 1000)) : 0;
@@ -93,11 +98,14 @@ export function SyncPanel() {
 
   return (
     <div className="syncp">
-      {status.paired ? (
+      {status.paired && !relink ? (
         <div className={`sync-line ${status.state}`}>
           {line}
           <button className="link" onClick={() => void invoke("sync_now")}>
             ahora
+          </button>
+          <button className="link" onClick={() => { setRelink(true); setMessage(null); }}>
+            Volver a vincular
           </button>
         </div>
       ) : (
@@ -110,6 +118,7 @@ export function SyncPanel() {
             try {
               await invoke("pair_join", { code });
               setCode("");
+              setRelink(false);
               setMessage("Vinculado. Sincronizando…");
             } catch (err) {
               setMessage(String(err));
@@ -118,7 +127,8 @@ export function SyncPanel() {
             }
           }}
         >
-          <span>Vincular con mi PC</span>
+          <span>{status.paired ? "Volver a vincular con mi PC" : "Vincular con mi PC"}</span>
+          {status.paired && <span className="muted">Tus notas se conservan. Escribe el nuevo código que muestra el PC.</span>}
           <input
             className="field cs"
             inputMode="numeric"
@@ -130,8 +140,10 @@ export function SyncPanel() {
           <button className="pair-btn cs" disabled={busy || code.replace(/\D/g, "").length !== 6}>
             {busy ? "Vinculando…" : "Vincular"}
           </button>
+          {status.paired && <button type="button" className="link" disabled={busy} onClick={() => { setRelink(false); setCode(""); }}>Cancelar</button>}
         </form>
       )}
+      {!relink && status.error && <div className="muted" role="status">{status.error}</div>}
       {message && <div className="muted">{message}</div>}
     </div>
   );
