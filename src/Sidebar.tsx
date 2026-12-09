@@ -1,6 +1,7 @@
 import { getVersion } from "@tauri-apps/api/app";
 import { useEffect, useState, type ReactNode } from "react";
 import { api, COLOR_NAMES, COLORS, noteTitle, type Color, type Note, type Section } from "./api";
+import { Icon } from "./icons";
 import { SyncPanel } from "./SyncPanel";
 
 export type SecFilter = { kind: "all" } | { kind: "none" } | { kind: "section"; id: string };
@@ -57,9 +58,11 @@ export function Sidebar(p: Props) {
     );
 
   const noteList = (f: SecFilter) => {
-    if (!open[secKey(f)] || f.kind === "all") return null;
+    if (f.kind === "all") return null;
+    const isOpen = !!open[secKey(f)];
     const list = notesOf(f);
     return (
+      <div className={`fold${isOpen ? "" : " shut"}`} inert={!isOpen}>
       <div className="list">
         {list.length === 0 && <div className="li empty-li">vacía</div>}
         {list.map((n) => (
@@ -72,15 +75,19 @@ export function Sidebar(p: Props) {
           </button>
         ))}
       </div>
+      </div>
     );
   };
 
   const group = (id: string, label: string, body: ReactNode) => (
     <div className={`grp${shut[id] ? " shut" : ""}`}>
-      <button className="gh" onClick={() => setShut((s) => ({ ...s, [id]: !s[id] }))}>
+      <button className="gh" onClick={() => setShut((s) => ({ ...s, [id]: !s[id] }))} aria-expanded={!shut[id]}>
         {label}
+        {Icon.chevron("down")}
       </button>
-      {!shut[id] && <div className="gb">{body}</div>}
+      <div className={`fold${shut[id] ? " shut" : ""}`} inert={!!shut[id]}>
+        <div className="gb">{body}</div>
+      </div>
     </div>
   );
 
@@ -142,8 +149,8 @@ export function Sidebar(p: Props) {
                       ¿Borrar?
                     </button>
                   ) : (
-                    <button className="x" title="Borrar sección" onClick={() => setConfirmId(s.id)}>
-                      ×
+                    <button className="x" title="Borrar sección" aria-label="Borrar sección" onClick={() => setConfirmId(s.id)}>
+                      {Icon.close}
                     </button>
                   )}
                 </div>

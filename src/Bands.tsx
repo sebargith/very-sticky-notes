@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
+import { Icon } from "./icons";
 import { noteTitle, type Note, type Section } from "./api";
 
 interface Band {
@@ -32,20 +33,26 @@ export function Bands({ sections, notes, onOpenNote, onNewIn }: Props) {
         const isOpen = b.key === open;
         return (
           <div key={b.key} className={`band leaf${isOpen ? " open hs" : ""}`}>
-            <button className="bh" onClick={() => setOpenKey(isOpen ? "" : b.key)}>
+            <button className="bh" onClick={() => setOpenKey(isOpen ? "" : b.key)} aria-expanded={isOpen}>
+              {Icon.chevron("right")}
               {b.name} <small>{b.notes.length}</small>
               {!isOpen && <span className="pv">{b.notes.map(noteTitle).join(" · ")}</span>}
             </button>
             {isOpen && (
               <div className="lane">
-                {b.notes.map((n) => {
+                {b.notes.map((n, i) => {
                   const done = n.checklist.filter((i) => i.done).length;
                   return (
-                    <button key={n.id} className={`card hs c-${n.color}`} onClick={() => onOpenNote(n.id)}>
+                    <button
+                      key={n.id}
+                      className={`card hs c-${n.color}`}
+                      style={{ "--i": i } as CSSProperties}
+                      onClick={() => onOpenNote(n.id)}
+                    >
                       <div className="in leaf">
                         {noteTitle(n)}
                         <div className="m">
-                          <span>{n.pinned ? "fijada" : ""}</span>
+                          <span className="pinned">{n.pinned && <>{Icon.pin(true)} fijada</>}</span>
                           <span>{n.checklist.length > 0 ? `${done}/${n.checklist.length}` : ""}</span>
                         </div>
                       </div>
@@ -53,8 +60,15 @@ export function Bands({ sections, notes, onOpenNote, onNewIn }: Props) {
                   );
                 })}
                 {b.key !== "pinned" && (
-                  <button className="card add" onClick={() => onNewIn(b.sectionId)}>
-                    <div className="in leaf">+ nota en {b.name}</div>
+                  <button
+                    className="card add"
+                    style={{ "--i": b.notes.length } as CSSProperties}
+                    onClick={() => onNewIn(b.sectionId)}
+                  >
+                    <div className="in leaf">
+                      {Icon.plus}
+                      Nota en {b.name}
+                    </div>
                   </button>
                 )}
               </div>

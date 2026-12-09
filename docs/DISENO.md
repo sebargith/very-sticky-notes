@@ -86,6 +86,12 @@ Límites aceptados: el sistema operativo (Windows y Android) ve las notas descif
 - **Avisos:** cada nota con hora avisa a esa hora con una notificación del sistema (las repetidas, cada vez). La interfaz calcula los próximos (60 días, máximo 64) y el núcleo los entrega: en el PC un reloj los revisa cada 15 s mientras la app está en la bandeja; en Android se programan en el sistema y suenan aunque la app esté cerrada (se recalculan al abrirla y al sincronizar). Una nota sin repetición con su lista completa no avisa. Tocar el aviso abre la nota.
 - **Exportar .ics** (PC): las notas con fecha y los días marcados, con horas sin zona horaria y reglas de repetición equivalentes; se guarda en Descargas.
 
+### Movimiento e íconos
+- Lenguaje de papel: las fichas **se posan** una tras otra (una leve inclinación que se asienta), una nota que va a la papelera **se despega**, la raya de color del título **se dibuja** y el tachado de la lista corre sobre el texto.
+- Las pestañas activas llevan una pastilla que **se desliza** entre ellas; el mes del calendario entra por el lado hacia el que se avanza; el panel del borde sube desde su esquina y baja antes de plegarse; en él, la nota entra desde la derecha y la lista vuelve desde la izquierda.
+- Mismas curvas y duraciones en toda la app (`src/motion.css`). Con "reducir movimiento" del sistema, nada se anima y las salidas no esperan.
+- Íconos propios (`src/icons.tsx`): trazo de 1,5 en cuadrícula de 16 con un relleno tenue; algunas piezas se mueven (la tapa de la papelera, el arco del candado, la campana, el menú que se vuelve equis).
+
 ### Interfaz de sincronización
 - Indicador de estado ("Sincronizado con PC · hace 10 s" / "3 cambios esperando").
 - Pantalla de dispositivos con la última conexión de cada uno y el botón para revocar.

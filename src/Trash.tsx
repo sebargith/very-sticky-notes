@@ -1,5 +1,7 @@
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 import { api, noteTitle, type Note } from "./api";
+import { Icon } from "./icons";
+import { afterExit, EXIT_MS } from "./motion";
 
 interface Props {
   notes: Note[];
@@ -9,13 +11,19 @@ interface Props {
 
 export function Trash({ notes, onChanged, onError }: Props) {
   const [confirmId, setConfirmId] = useState<string | null>(null);
+  const [leaving, setLeaving] = useState<string | null>(null);
 
-  const run = (fn: () => Promise<void>) => async () => {
+  /** La ficha se despega antes de restaurarse o borrarse. */
+  const run = (id: string, fn: () => Promise<void>) => async () => {
+    setLeaving(id);
+    await afterExit(EXIT_MS.leave);
     try {
       await fn();
       await onChanged();
     } catch (e) {
       onError(e);
+    } finally {
+      setLeaving(null);
     }
   };
 
@@ -26,20 +34,27 @@ export function Trash({ notes, onChanged, onError }: Props) {
         <p className="empty">La papelera está vacía.</p>
       ) : (
         <div className="trash-grid">
-          {notes.map((n) => (
-            <div key={n.id} className={`card hs c-${n.color}`}>
+          {notes.map((n, i) => (
+            <div
+              key={n.id}
+              className={`card hs c-${n.color}${leaving === n.id ? " leaving" : ""}`}
+              style={{ "--i": i } as CSSProperties}
+            >
               <div className="in leaf">
                 {noteTitle(n)}
                 <div className="acts">
-                  <button className="cs" onClick={run(() => api.restoreNote(n.id))}>
+                  <button className="cs" onClick={run(n.id, () => api.restoreNote(n.id))}>
+                    {Icon.restore}
                     Restaurar
                   </button>
                   {confirmId === n.id ? (
-                    <button className="cs danger" onClick={run(() => api.deleteNoteForever(n.id))}>
+                    <button className="cs danger" onClick={run(n.id, () => api.deleteNoteForever(n.id))}>
+                      {Icon.trash}
                       ¿Para siempre?
                     </button>
                   ) : (
                     <button className="cs" onClick={() => setConfirmId(n.id)}>
+                      {Icon.close}
                       Borrar
                     </button>
                   )}

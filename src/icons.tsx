@@ -1,4 +1,10 @@
-/** Íconos de trazo simples para la pestaña del borde. */
+import type { ReactNode } from "react";
+
+/**
+ * Íconos propios de la app: trazo de 1,5 en una cuadrícula de 16, puntas redondeadas y un
+ * relleno tenue (dos tonos) en las formas principales, como tinta sobre papel.
+ * Algunas piezas llevan clase (`lid`, `shackle`, `arrow`…) para animarse en `motion.css`.
+ */
 const stroke = {
   fill: "none",
   stroke: "currentColor",
@@ -7,76 +13,237 @@ const stroke = {
   strokeLinejoin: "round",
 } as const;
 
-const PIN = "M10 2.5l3.5 3.5-2.3 1.2-2.2 2.2.4 3-1.2 1.1-2.4-2.4L3 14l-.5-.5 2.9-2.8L3 8.3l1.1-1.2 3 .4 2.2-2.2z";
+/** Relleno tenue de las formas (segundo tono). */
+const tone = { fill: "currentColor", fillOpacity: 0.16, stroke: "none" } as const;
+
+const svg = (name: string, children: ReactNode, cls = "") => (
+  <svg className={`ico ico-${name}${cls ? ` ${cls}` : ""}`} viewBox="0 0 16 16" aria-hidden focusable="false" {...stroke}>
+    {children}
+  </svg>
+);
+
+const NOTE = "M3 2.5h10v7.25L9.75 13.5H3z";
+const PIN_BODY = "M6.25 2.75h3.5v3.5l1.75 2.5h-7l1.75-2.5z";
+const BELL = "M4.25 11V7.5a3.75 3.75 0 017.5 0V11l1.25 1.5H3z";
+const TRASH_BODY = "M3.75 4.75l.7 8a1 1 0 001 .9h5.1a1 1 0 001-.9l.7-8";
 
 export const Icon = {
-  pin: (on: boolean) => (
-    <svg className="ico" viewBox="0 0 16 16" {...stroke} fill={on ? "currentColor" : "none"}>
-      <path d={PIN} />
-    </svg>
+  /** Nota adhesiva con la esquina doblada (marca de la app). */
+  note: svg(
+    "note",
+    <>
+      <path d={NOTE} {...tone} />
+      <path d={NOTE} />
+      <path d="M13 9.75H9.75v3.75" />
+      <path d="M5.5 5.75h5M5.5 8.25h3" />
+    </>,
   ),
-  open: (
-    <svg className="ico" viewBox="0 0 16 16" {...stroke}>
-      <path d="M9 3h4v4M13 3L7.5 8.5M11 9.5V13H3V5h3.5" />
-    </svg>
+  /** Dos notas apiladas: la colección. */
+  notes: svg(
+    "notes",
+    <>
+      <path className="back" d="M5.25 4.5V2.75a.5.5 0 01.5-.5h7.5a.5.5 0 01.5.5v7.5a.5.5 0 01-.5.5h-1.5" />
+      <path d="M2.5 5h9v6.5l-2.5 2.5H2.5z" {...tone} />
+      <path d="M2.5 5h9v6.5l-2.5 2.5H2.5z" />
+      <path d="M11.5 11.25H9v2.75" />
+    </>,
+  ),
+  /** Chincheta inclinada; fijada se rellena. */
+  pin: (on: boolean) =>
+    svg(
+      "pin",
+      <g className="pin-g" transform="rotate(38 8 8)">
+        <path d={PIN_BODY} fill="currentColor" fillOpacity={on ? 1 : 0.16} />
+        <path d="M5.5 2.75h5" />
+        <path d="M8 8.75v4.75" />
+      </g>,
+      on ? "on" : "",
+    ),
+  open: svg(
+    "open",
+    <>
+      <path d="M11.5 9.5v3a1 1 0 01-1 1h-7a1 1 0 01-1-1v-7a1 1 0 011-1h3" />
+      <g className="arrow">
+        <path d="M9.25 2.5h4.25v4.25" />
+        <path d="M13.5 2.5L8 8" />
+      </g>
+    </>,
   ),
   /** Dos flechas hacia las esquinas: pasar a la ventana grande. */
-  expand: (
-    <svg className="ico" viewBox="0 0 16 16" {...stroke}>
-      <path d="M9.5 2.5h4v4M13.5 2.5L9 7M6.5 13.5h-4v-4M2.5 13.5L7 9" />
-    </svg>
+  expand: svg(
+    "expand",
+    <>
+      <g className="a1">
+        <path d="M9.5 2.5h4v4" />
+        <path d="M13.5 2.5L9.75 6.25" />
+      </g>
+      <g className="a2">
+        <path d="M6.5 13.5h-4v-4" />
+        <path d="M2.5 13.5l3.75-3.75" />
+      </g>
+    </>,
   ),
-  trash: (
-    <svg className="ico" viewBox="0 0 16 16" {...stroke}>
-      <path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5" />
-    </svg>
+  trash: svg(
+    "trash",
+    <>
+      <path d={`${TRASH_BODY}z`} {...tone} />
+      <path d={TRASH_BODY} />
+      <path d="M6.75 7.25v3.75M9.25 7.25v3.75" />
+      <g className="lid">
+        <path d="M2.5 4.75h11" />
+        <path d="M6.25 4.75V3.25a.75.75 0 01.75-.75h2a.75.75 0 01.75.75v1.5" />
+      </g>
+    </>,
   ),
-  plus: (
-    <svg className="ico" viewBox="0 0 16 16" {...stroke} strokeWidth={1.8}>
-      <path d="M8 3.5v9M3.5 8h9" />
-    </svg>
+  /** Sacar de la papelera: flecha que vuelve. */
+  restore: svg(
+    "restore",
+    <>
+      <path d="M3.25 8.25a4.75 4.75 0 101.4-3.4L3 6.5" />
+      <path className="arrow" d="M3 3.25V6.5h3.25" />
+      <path d="M8 5.75V8.5l1.75 1" />
+    </>,
   ),
-  back: (
-    <svg className="ico" viewBox="0 0 16 16" {...stroke} strokeWidth={1.6}>
-      <path d="M10 3.5L5.5 8l4.5 4.5" />
-    </svg>
+  plus: svg(
+    "plus",
+    <g className="cross">
+      <path d="M8 3v10M3 8h10" />
+    </g>,
   ),
-  calendar: (
-    <svg className="ico" viewBox="0 0 16 16" {...stroke}>
-      <rect x="2.5" y="3.5" width="11" height="10" rx="1.5" />
-      <path d="M2.5 6.5h11M5.5 2v3M10.5 2v3" />
-    </svg>
+  back: svg("back", <path d="M10 3.5L5.5 8l4.5 4.5" strokeWidth={1.6} />),
+  chevron: (dir: "left" | "right" | "down" | "up") =>
+    svg(
+      "chevron",
+      <path
+        d={
+          dir === "left"
+            ? "M10 3.5L5.5 8l4.5 4.5"
+            : dir === "right"
+              ? "M6 3.5L10.5 8 6 12.5"
+              : dir === "down"
+                ? "M3.5 6L8 10.5 12.5 6"
+                : "M3.5 10L8 5.5l4.5 4.5"
+        }
+        strokeWidth={1.6}
+      />,
+      dir,
+    ),
+  close: svg("close", <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />),
+  check: svg("check", <path d="M3.25 8.5l3 3 6.5-7" strokeWidth={1.8} />),
+  /** Menú de tres líneas que se convierte en una equis al abrir. */
+  menu: (open: boolean) =>
+    svg(
+      "menu",
+      <>
+        <path className="l1" d="M2.5 4.5h11" />
+        <path className="l2" d="M2.5 8h11" />
+        <path className="l3" d="M2.5 11.5h11" />
+      </>,
+      open ? "open" : "",
+    ),
+  search: svg(
+    "search",
+    <>
+      <circle cx="7" cy="7" r="4.25" {...tone} />
+      <circle cx="7" cy="7" r="4.25" />
+      <path d="M10.25 10.25l3.25 3.25" />
+    </>,
   ),
-  repeat: (
-    <svg className="ico" viewBox="0 0 16 16" {...stroke}>
-      <path d="M3 7V6a2 2 0 012-2h7.5M10.5 2l2 2-2 2M13 9v1a2 2 0 01-2 2H3.5M5.5 14l-2-2 2-2" />
-    </svg>
+  /** Candado: la pestaña se queda abierta aunque salga el mouse. El arco se abre y se cierra. */
+  lock: (on: boolean) =>
+    svg(
+      "lock",
+      <>
+        <path className="shackle" d="M5.5 7.25V5.25a2.5 2.5 0 015 0v2" />
+        <rect x="3.5" y="7.25" width="9" height="6.25" rx="1.5" fill="currentColor" fillOpacity={on ? 1 : 0.16} />
+        <rect x="3.5" y="7.25" width="9" height="6.25" rx="1.5" />
+        <path className="hole" d="M8 9.75v1.25" />
+      </>,
+      on ? "on" : "",
+    ),
+  calendar: svg(
+    "calendar",
+    <>
+      <path d="M2.5 4.25a1.5 1.5 0 011.5-1.5h8a1.5 1.5 0 011.5 1.5v2H2.5z" {...tone} />
+      <rect x="2.5" y="2.75" width="11" height="10.75" rx="1.5" />
+      <path d="M2.5 6.25h11M5.5 1.5v2.5M10.5 1.5v2.5" />
+      <g className="days" fill="currentColor" stroke="none">
+        <circle cx="5.5" cy="9" r=".8" />
+        <circle cx="8" cy="9" r=".8" />
+        <circle cx="10.5" cy="9" r=".8" />
+        <circle cx="5.5" cy="11.25" r=".8" />
+        <circle cx="8" cy="11.25" r=".8" />
+      </g>
+    </>,
   ),
-  bell: (
-    <svg className="ico" viewBox="0 0 16 16" {...stroke}>
-      <path d="M4 11.5V7.5a4 4 0 018 0v4l1 1.5H3zM6.5 13.5a1.6 1.6 0 003 0" />
-    </svg>
+  repeat: svg(
+    "repeat",
+    <g className="spin">
+      <path d="M2.75 7.25V6.5a2 2 0 012-2h8.25" />
+      <path d="M11 2.5l2 2-2 2" />
+      <path d="M13.25 8.75v.75a2 2 0 01-2 2H3" />
+      <path d="M5 13.5l-2-2 2-2" />
+    </g>,
   ),
-  download: (
-    <svg className="ico" viewBox="0 0 16 16" {...stroke}>
-      <path d="M8 2.5v7.5M4.8 7L8 10.2 11.2 7M3 12.5v1h10v-1" />
-    </svg>
+  bell: svg(
+    "bell",
+    <g className="swing">
+      <path d={BELL} {...tone} />
+      <path d={BELL} />
+      <path d="M8 2.25v1.5" />
+      <path className="clapper" d="M6.5 13.5a1.6 1.6 0 003 0" />
+    </g>,
   ),
-  chevron: (dir: "left" | "right") => (
-    <svg className="ico" viewBox="0 0 16 16" {...stroke} strokeWidth={1.7}>
-      <path d={dir === "left" ? "M10 3.5L5.5 8l4.5 4.5" : "M6 3.5L10.5 8 6 12.5"} />
-    </svg>
+  download: svg(
+    "download",
+    <>
+      <g className="arrow">
+        <path d="M8 2.5v7.25" />
+        <path d="M5 6.75l3 3 3-3" />
+      </g>
+      <path d="M2.75 11v1.5a1 1 0 001 1h8.5a1 1 0 001-1V11" />
+    </>,
   ),
-  close: (
-    <svg className="ico" viewBox="0 0 16 16" {...stroke}>
-      <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />
-    </svg>
+  /** Lista con casillas: insertar una checklist. */
+  list: svg(
+    "list",
+    <>
+      <path d="M2.5 4.25l1.1 1.1 1.9-2.1" />
+      <rect x="2.6" y="7.25" width="2.8" height="2.8" rx=".6" {...tone} />
+      <rect x="2.6" y="7.25" width="2.8" height="2.8" rx=".6" />
+      <rect x="2.6" y="11.25" width="2.8" height="2.8" rx=".6" />
+      <path d="M7.75 4.5h5.75M7.75 8.75h5.75M7.75 12.75h3.75" />
+    </>,
   ),
-  /** Candado: la pestaña se queda abierta aunque salga el mouse. */
-  lock: (on: boolean) => (
-    <svg className="ico" viewBox="0 0 16 16" {...stroke}>
-      <rect x="3.5" y="7" width="9" height="6.5" rx="1.5" fill={on ? "currentColor" : "none"} />
-      <path d={on ? "M5.5 7V5a2.5 2.5 0 015 0v2" : "M5.5 7V5a2.5 2.5 0 014.8-1"} />
-    </svg>
+  image: svg(
+    "image",
+    <>
+      <rect x="2.5" y="3" width="11" height="10" rx="1.5" {...tone} />
+      <rect x="2.5" y="3" width="11" height="10" rx="1.5" />
+      <circle cx="6" cy="6.5" r="1.1" />
+      <path d="M2.75 11.5l3.25-3 2.5 2.25 1.75-1.5 3 2.5" />
+    </>,
+  ),
+  video: svg(
+    "video",
+    <>
+      <rect x="2" y="3.5" width="12" height="9" rx="1.75" />
+      <path d="M6.75 6.1v3.8L9.9 8z" fill="currentColor" fillOpacity={0.35} />
+    </>,
+  ),
+  /** Esquema: nodos unidos. */
+  diagram: svg(
+    "diagram",
+    <>
+      <rect x="5.75" y="2" width="4.5" height="3.25" rx=".8" {...tone} />
+      <rect x="5.75" y="2" width="4.5" height="3.25" rx=".8" />
+      <rect x="1.75" y="10.75" width="4.5" height="3.25" rx=".8" />
+      <rect x="9.75" y="10.75" width="4.5" height="3.25" rx=".8" />
+      <path d="M8 5.25v2.5M4 10.75V9a1 1 0 011-1h6a1 1 0 011 1v1.75" />
+    </>,
+  ),
+  clip: svg(
+    "clip",
+    <path d="M12.75 7.5l-4.9 4.9a3 3 0 01-4.25-4.25l5.3-5.3a2 2 0 012.85 2.85l-5.3 5.3a1 1 0 01-1.4-1.4l4.9-4.9" />,
   ),
 };

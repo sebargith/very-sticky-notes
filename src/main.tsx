@@ -3,6 +3,7 @@ import ReactDOM from "react-dom/client";
 import App from "./App";
 import { EdgeApp } from "./EdgeApp";
 import "./App.css";
+import "./motion.css";
 
 // La misma página sirve a las dos ventanas: la principal y la pestaña del borde (#edge).
 const isEdge = window.location.hash === "#edge";

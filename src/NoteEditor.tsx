@@ -9,6 +9,8 @@ import {
   type Note,
   type Section,
 } from "./api";
+import { Icon } from "./icons";
+import { afterExit, EXIT_MS } from "./motion";
 import { WhenPicker } from "./WhenPicker";
 
 interface Props {
@@ -33,6 +35,7 @@ export function NoteEditor({ note, sections, position, total, autoFocus, onSaved
   const timer = useRef<number | undefined>(undefined);
   const bodyRef = useRef<HTMLTextAreaElement>(null);
   const [focusItem, setFocusItem] = useState<string | null>(null);
+  const [leaving, setLeaving] = useState(false);
   const [title, body] = splitText(draft.text);
 
   const flush = useCallback(async () => {
@@ -87,7 +90,7 @@ export function NoteEditor({ note, sections, position, total, autoFocus, onSaved
 
   return (
     <>
-      <div className={`doc c-${draft.color}`}>
+      <div className={`doc c-${draft.color}${leaving ? " leaving" : ""}`}>
         <div className="crumbs">
           <label className="chip cs">
             <select
@@ -121,6 +124,7 @@ export function NoteEditor({ note, sections, position, total, autoFocus, onSaved
             onClick={() => change({ pinned: !draft.pinned }, true)}
             title="Fijar arriba"
           >
+            {Icon.pin(draft.pinned)}
             {draft.pinned ? "Fijada" : "Fijar"}
           </button>
           <span className={`chip cs when-chip${draft.date ? " set" : ""}`}>
@@ -190,9 +194,10 @@ export function NoteEditor({ note, sections, position, total, autoFocus, onSaved
                     <button
                       className="x"
                       title="Quitar ítem"
+                      aria-label="Quitar ítem"
                       onClick={() => setItems(draftRef.current.checklist.filter((i) => i.id !== item.id))}
                     >
-                      ×
+                      {Icon.close}
                     </button>
                   </li>
                 ))}
@@ -205,10 +210,19 @@ export function NoteEditor({ note, sections, position, total, autoFocus, onSaved
       <div className="ins">
         <span>Insertar</span>
         <button className="chip cs" onClick={addItem}>
+          {Icon.list}
           Lista
         </button>
-        {["Imagen", "Video", "Esquema", "Archivo"].map((t) => (
+        {(
+          [
+            ["Imagen", Icon.image],
+            ["Video", Icon.video],
+            ["Esquema", Icon.diagram],
+            ["Archivo", Icon.clip],
+          ] as const
+        ).map(([t, icon]) => (
           <button key={t} className="chip cs" disabled title="Próximamente: adjuntos guardados y cifrados en el dispositivo">
+            {icon}
             {t}
           </button>
         ))}
@@ -218,13 +232,18 @@ export function NoteEditor({ note, sections, position, total, autoFocus, onSaved
           onClick={async () => {
             try {
               await flush();
+              // La hoja se despega antes de irse a la papelera.
+              setLeaving(true);
+              await afterExit(EXIT_MS.leave);
               await api.trashNote(note.id);
               onTrashed(note.id);
             } catch (e) {
+              setLeaving(false);
               onError(e);
             }
           }}
         >
+          {Icon.trash}
           Mandar a la papelera
         </button>
       </div>

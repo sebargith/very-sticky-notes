@@ -7,6 +7,7 @@ import { buildIcs } from "./ics";
 import { upcomingReminders } from "./reminders";
 import { invoke } from "@tauri-apps/api/core";
 import { Icon } from "./icons";
+import { useIndicator } from "./motion";
 import { NoteEditor } from "./NoteEditor";
 import { RecentNotes } from "./RecentNotes";
 import { Sidebar, type SecFilter } from "./Sidebar";
@@ -39,6 +40,10 @@ export default function App() {
   /** En pantallas estrechas (celular) la barra lateral es un panel que se abre con ☰. */
   const [drawer, setDrawer] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
+  const tabsRef = useRef<HTMLElement>(null);
+  const segRef = useRef<HTMLSpanElement>(null);
+  useIndicator(tabsRef, `${tab}|${isAndroid ? view : ""}`);
+  useIndicator(segRef, `${tab}|${view}`);
 
   const onError = useCallback((e: unknown) => setError(String(e)), []);
 
@@ -261,28 +266,46 @@ export default function App() {
   return (
     <div className={`app${isAndroid ? " mobile" : ""}${drawer ? " drawer" : ""}`}>
       <header className="tabs">
-        <button className="menu cs" onClick={() => setDrawer(!drawer)} title="Secciones y colores" aria-label="Menú">
-          ☰
-        </button>
-        <span className="brand">Very Sticky Notes</span>
-        <button className={`tab cs${tab === "notas" ? " on" : ""}`} onClick={() => isAndroid ? showRecents() : setTab("notas")}>
-          {isAndroid ? (view === "foco" && tab === "notas" ? "← Recientes" : "Recientes") : "Notas"} <b>{notes.length}</b>
-        </button>
         <button
-          className={`tab cs cal-tab${tab === "calendario" ? " on" : ""}`}
-          onClick={() => setTab("calendario")}
-          title="Calendario"
-          aria-label="Calendario"
+          className="menu cs"
+          onClick={() => setDrawer(!drawer)}
+          title="Secciones y colores"
+          aria-label="Menú"
+          aria-expanded={drawer}
         >
-          {Icon.calendar}
-          <span className="lbl">Calendario</span>
+          {Icon.menu(drawer)}
         </button>
-        <button className={`tab cs${tab === "papelera" ? " on" : ""}`} onClick={() => setTab("papelera")}>
-          Papelera <b>{trash.length}</b>
-        </button>
+        <span className="brand">
+          {Icon.note}
+          Very Sticky Notes
+        </span>
+        <nav className="tabset" ref={tabsRef} aria-label="Vistas">
+          <button className={`tab cs${tab === "notas" ? " on" : ""}`} onClick={() => (isAndroid ? showRecents() : setTab("notas"))}>
+            {isAndroid && view === "foco" && tab === "notas" ? Icon.back : Icon.notes}
+            {isAndroid ? "Recientes" : "Notas"} <b key={notes.length}>{notes.length}</b>
+          </button>
+          <button
+            className={`tab cs icon-tab${tab === "calendario" ? " on" : ""}`}
+            onClick={() => setTab("calendario")}
+            title="Calendario"
+            aria-label="Calendario"
+          >
+            {Icon.calendar}
+            <span className="lbl">Calendario</span>
+          </button>
+          <button
+            className={`tab cs icon-tab${tab === "papelera" ? " on" : ""}`}
+            onClick={() => setTab("papelera")}
+            title="Papelera"
+            aria-label="Papelera"
+          >
+            {Icon.trash}
+            <span className="lbl">Papelera</span> <b key={trash.length}>{trash.length}</b>
+          </button>
+        </nav>
         <span className="sp" />
         {tab === "notas" && (
-          <span className="seg cs">
+          <span className="seg cs" ref={segRef}>
             <button className={`cs${view === "foco" ? " on" : ""}`} onClick={() => setView("foco")}>
               Foco
             </button>
@@ -292,16 +315,18 @@ export default function App() {
           </span>
         )}
         <label className="search cs">
+          {Icon.search}
           <input
             ref={searchRef}
             type="search"
-            placeholder="Buscar  Ctrl K"
+            placeholder="Buscar   Ctrl K"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
         </label>
         <button className="new cs" onClick={() => void newNote()} title="Nota nueva (Ctrl+N)">
-          +<span className="lbl"> Nota</span>
+          {Icon.plus}
+          <span className="lbl">Nota</span>
         </button>
       </header>
 
@@ -335,19 +360,20 @@ export default function App() {
         onSectionsChanged={reloadAndNotify}
         onError={onError}
       />
-      {drawer && <div className="scrim" onClick={() => setDrawer(false)} />}
+      <div className="scrim" onClick={() => setDrawer(false)} aria-hidden />
 
       <main className="main">
         <UpdateBanner />
         {error && (
           <div className="error" role="alert">
             {error}
-            <button onClick={() => setError(null)} title="Cerrar">
-              ×
+            <button onClick={() => setError(null)} title="Cerrar" aria-label="Cerrar">
+              {Icon.close}
             </button>
           </div>
         )}
 
+        <div className="view" key={tab === "notas" ? `notas-${view}` : tab}>
         {tab === "papelera" ? (
           <Trash notes={trash} onChanged={reloadAndNotify} onError={onError} />
         ) : tab === "calendario" ? (
@@ -399,6 +425,7 @@ export default function App() {
               : "No hay notas aquí todavía. Crea una con Ctrl+N o con el botón + Nota."}
           </p>
         )}
+        </div>
       </main>
     </div>
   );

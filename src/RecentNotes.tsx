@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { Note, Section } from "./api";
 import { todayKey } from "./dates";
 import { CompactNoteGrid } from "./CompactNoteGrid";
 import { noteInCompactTab, notesForCompactTab } from "./compactNotes";
 import { Icon } from "./icons";
+import { useIndicator, useScrollStrip } from "./motion";
 
 interface Props {
   notes: Note[];
@@ -30,6 +31,9 @@ export function RecentNotes({ notes, sections, tab, text, onText, onTab, onOpenN
   ];
   const current = tabs.find((item) => item.key === tab) ?? tabs[0];
   const sectionId = sections.some((section) => section.id === current.key) ? current.key : null;
+  const idxRef = useRef<HTMLElement>(null);
+  useIndicator(idxRef, `${current.key}|${tabs.length}`);
+  const strip = useScrollStrip(idxRef, current.key);
 
   const capture = async () => {
     if (busy) return;
@@ -47,7 +51,7 @@ export function RecentNotes({ notes, sections, tab, text, onText, onTab, onOpenN
   return (
     <section className="recent-view" aria-label="Inicio de notas">
       <div className="idxw">
-        <nav className="idx" aria-label="Secciones de notas">
+        <nav className={`idx${strip.className}`} ref={idxRef} onWheel={strip.onWheel} aria-label="Secciones de notas">
           {tabs.map((item) => (
             <button
               key={item.key}
@@ -62,7 +66,7 @@ export function RecentNotes({ notes, sections, tab, text, onText, onTab, onOpenN
         </nav>
       </div>
       <div className="page">
-        <CompactNoteGrid notes={notesForCompactTab(notes, current.key)} sections={sections} onOpenNote={onOpenNote} />
+        <CompactNoteGrid key={current.key} notes={notesForCompactTab(notes, current.key)} sections={sections} onOpenNote={onOpenNote} />
         <form className="cap" onSubmit={(event) => { event.preventDefault(); void capture(); }}>
           <input
             value={text}

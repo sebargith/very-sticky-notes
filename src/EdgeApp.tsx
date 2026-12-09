@@ -7,6 +7,7 @@ import { noteInCompactTab, notesForCompactTab } from "./compactNotes";
 import { EdgeEditor } from "./EdgeEditor";
 import { shouldCollapse } from "./edgeInteraction";
 import { Icon } from "./icons";
+import { afterExit, EXIT_MS, useIndicator, useScrollStrip } from "./motion";
 import { notifyChanged, onChanged, onEvent } from "./sync";
 
 const OPEN_DELAY_MS = 150;
@@ -28,6 +29,12 @@ export function EdgeApp() {
   const [text, setText] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [focusNew, setFocusNew] = useState<string | null>(null);
+  /** El panel está bajando antes de plegarse. */
+  const [closing, setClosing] = useState(false);
+  /** La lista vuelve desde una nota (entra desde la izquierda). */
+  const [back, setBack] = useState(false);
+  const closeGen = useRef(0);
+  const idxRef = useRef<HTMLElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const timers = useRef<{ open?: number }>({});
@@ -50,6 +57,9 @@ export function EdgeApp() {
   const expand = useCallback(async () => {
     if (state.current.expanded) return;
     state.current.expanded = true;
+    closeGen.current++;
+    setClosing(false);
+    setBack(false);
     // Cada apertura empieza en la lista, nunca en el editor anterior.
     setTab("recent");
     setEditingId(null);
@@ -68,6 +78,13 @@ export function EdgeApp() {
     state.current.capturing = false;
     state.current.pinned = false;
     window.clearTimeout(timers.current.open);
+    // Primero baja el panel; si mientras tanto se volvió a abrir, no se pliega.
+    const gen = ++closeGen.current;
+    setClosing(true);
+    inputRef.current?.blur();
+    await afterExit(EXIT_MS.panel);
+    if (gen !== closeGen.current || state.current.expanded) return;
+    setClosing(false);
     setPinned(false);
     setExpanded(false);
     setEditingId(null);
@@ -82,6 +99,9 @@ export function EdgeApp() {
     const offCapture = onEvent("edge-capture", () => {
       state.current.capturing = true;
       state.current.expanded = true; // Rust ya la desplegó.
+      closeGen.current++;
+      setClosing(false);
+      setBack(false);
       setTab("recent");
       setEditingId(null);
       setFocusNew(null);
@@ -178,6 +198,8 @@ export function EdgeApp() {
   const list = notesForCompactTab(notes, tab);
   const current = tabs.find((t) => t.key === tab) ?? tabs[0];
   const pinnedCount = notes.filter((n) => n.pinned).length;
+  useIndicator(idxRef, `${expanded}|${current.key}|${tabs.length}`);
+  const strip = useScrollStrip(idxRef, `${expanded}|${current.key}`);
 
   const capture = async () => {
     const t = text.trim();
@@ -233,20 +255,16 @@ export function EdgeApp() {
       {!expanded ? (
         <div className="ctabw hs">
           <div className="ctab" title={`${pinnedCount} fijadas`}>
-            {pinnedCount}
+            <span className="count" key={pinnedCount}>
+              {pinnedCount}
+            </span>
           </div>
         </div>
       ) : (
-        <div className="epw hs">
+        <div className={`epw hs${closing ? " closing" : ""}`}>
           <div className="epanel" ref={panelRef}>
             <div className="idxw">
-              <nav
-                className="idx"
-                onWheel={(e) => {
-                  // La rueda del mouse recorre las pestañas de lado.
-                  e.currentTarget.scrollLeft += e.deltaY;
-                }}
-              >
+              <nav className={`idx${strip.className}`} ref={idxRef} onWheel={strip.onWheel}>
                 {tabs.map((t) => (
                   <button
                     key={t.key}
@@ -254,6 +272,7 @@ export function EdgeApp() {
                     onClick={() => {
                       setTab(t.key);
                       setEditingId(null);
+                      setBack(false);
                     }}
                   >
                     {t.label}
@@ -285,17 +304,21 @@ export function EdgeApp() {
                   sections={sections}
                   backLabel={current.label}
                   autoFocus={editing.id === focusNew}
-                  onBack={() => setEditingId(null)}
+                  onBack={() => {
+                    setBack(true);
+                    setEditingId(null);
+                  }}
                   onSaved={(n) => setNotes((ns) => sortNotes(ns.map((x) => (x.id === n.id ? n : x))))}
                   onTrashed={(id) => {
                     setNotes((ns) => ns.filter((x) => x.id !== id));
+                    setBack(true);
                     setEditingId(null);
                   }}
                   onOpenBig={openBig}
                 />
               ) : (
-                <>
-                  <CompactNoteGrid notes={list} sections={sections} onOpenNote={setEditingId} />
+                <div className={`listpane${back ? " back" : ""}`}>
+                  <CompactNoteGrid key={current.key} notes={list} sections={sections} onOpenNote={setEditingId} />
                   <div className="cap">
                     <input
                       ref={inputRef}
@@ -314,7 +337,7 @@ export function EdgeApp() {
                       {Icon.plus}
                     </button>
                   </div>
-                </>
+                </div>
               )}
             </div>
           </div>

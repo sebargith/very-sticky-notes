@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type CSSProperties } from "react";
 import { COLOR_NAMES, COLORS, noteTitle, type Color, type DayMark, type Note, type Section } from "./api";
 import {
   addDays,
@@ -49,7 +49,10 @@ export function Calendar({ day: selected, onDay: setSelected, notes, sections, m
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [dragOver, setDragOver] = useState<string | null>(null);
+  const [dragging, setDragging] = useState<string | null>(null);
   const [exported, setExported] = useState<string | null>(null);
+  /** Hacia dónde se movió el mes, para deslizar la cuadrícula desde ese lado. */
+  const [dir, setDir] = useState<"next" | "prev" | "">("");
 
   const exportIcs = async () => {
     const path = await onExport?.();
@@ -81,15 +84,18 @@ export function Calendar({ day: selected, onDay: setSelected, notes, sections, m
   const sectionName = (id: string | null) => sections.find((s) => s.id === id)?.name ?? "Suelta";
   const monthKey = `${month.y}-${String(month.m + 1).padStart(2, "0")}`;
 
-  const go = (delta: number) =>
+  const go = (delta: number) => {
+    setDir(delta > 0 ? "next" : "prev");
     setMonth(({ y, m }) => {
       const d = new Date(y, m + delta, 1);
       return { y: d.getFullYear(), m: d.getMonth() };
     });
+  };
 
   const pick = (key: string) => {
     setSelected(key);
     if (!key.startsWith(monthKey)) {
+      setDir(key < monthKey ? "prev" : "next");
       const d = dateOf(key);
       setMonth({ y: d.getFullYear(), m: d.getMonth() });
     }
@@ -114,10 +120,15 @@ export function Calendar({ day: selected, onDay: setSelected, notes, sections, m
     if (mark || v) void onMark(selected, mark?.color ?? COLORS[0], v);
   };
 
-  const noteRow = (n: Note, day?: string) => {
+  const noteRow = (n: Note, day?: string, i = 0) => {
     const done = n.checklist.filter((i) => i.done).length;
     return (
-      <button key={n.id + (day ?? "")} className={`cal-note c-${n.color}`} onClick={() => onOpenNote(n.id)}>
+      <button
+        key={n.id + (day ?? "")}
+        className={`cal-note c-${n.color}`}
+        style={{ "--i": i } as CSSProperties}
+        onClick={() => onOpenNote(n.id)}
+      >
         <span className="t">{day ? dayLabel(day, today) : (n.time ?? "Todo el día")}</span>
         <span className="b">
           <b>{noteTitle(n)}</b>
@@ -138,7 +149,7 @@ export function Calendar({ day: selected, onDay: setSelected, notes, sections, m
     <section className="cal">
       <div className="cal-main">
         <header className="cal-head">
-          <h2>
+          <h2 key={monthKey}>
             {MONTHS[month.m]} <span>{month.y}</span>
           </h2>
           <span className="sp" />
@@ -170,7 +181,7 @@ export function Calendar({ day: selected, onDay: setSelected, notes, sections, m
           ))}
         </div>
 
-        <div className="cal-grid">
+        <div className={`cal-grid${dir ? ` ${dir}` : ""}`} key={monthKey}>
           {days.map((key) => {
             const list = byDay.get(key) ?? [];
             const m = markOf.get(key);
@@ -223,13 +234,15 @@ export function Calendar({ day: selected, onDay: setSelected, notes, sections, m
                   {list.slice(0, PER_CELL).map((n) => (
                     <span
                       key={n.id}
-                      className={`ev c-${n.color}`}
+                      className={`ev c-${n.color}${dragging === n.id ? " dragging" : ""}`}
                       draggable
                       title={`${noteTitle(n)} · arrastra para cambiar el día`}
                       onDragStart={(e) => {
                         e.dataTransfer.setData("text/x-note", n.id);
                         e.dataTransfer.effectAllowed = "move";
+                        setDragging(n.id);
                       }}
+                      onDragEnd={() => setDragging(null)}
                       onClick={(e) => {
                         e.stopPropagation();
                         onOpenNote(n.id);
@@ -255,7 +268,7 @@ export function Calendar({ day: selected, onDay: setSelected, notes, sections, m
       </div>
 
       <aside className="cal-side">
-        <div className="cal-dayhead">
+        <div className="cal-dayhead" key={`head-${selected}`}>
           <h3>{longDay(selected)}</h3>
           <small>{dayLabel(selected, today)}</small>
         </div>
@@ -298,9 +311,9 @@ export function Calendar({ day: selected, onDay: setSelected, notes, sections, m
           )}
         </div>
 
-        <div className="cal-list">
+        <div className="cal-list" key={`list-${selected}`}>
           {selectedNotes.length === 0 && <p className="none">Nada para este día.</p>}
-          {selectedNotes.map((n) => noteRow(n))}
+          {selectedNotes.map((n, i) => noteRow(n, undefined, i))}
         </div>
 
         <form
@@ -324,14 +337,14 @@ export function Calendar({ day: selected, onDay: setSelected, notes, sections, m
         {overdue.length > 0 && (
           <div className="cal-sec">
             <h4>Atrasadas</h4>
-            {overdue.map((n) => noteRow(n, n.date!))}
+            {overdue.map((n, i) => noteRow(n, n.date!, i))}
           </div>
         )}
 
         <div className="cal-sec">
           <h4>Próximamente</h4>
           {upcoming.length === 0 && <p className="none">Sin fechas por delante.</p>}
-          {upcoming.map(({ day, note }) => noteRow(note, day))}
+          {upcoming.map(({ day, note }, i) => noteRow(note, day, i))}
         </div>
       </aside>
     </section>

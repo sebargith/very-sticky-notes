@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { api, COLOR_NAMES, COLORS, joinText, splitText, type ChecklistItem, type Note, type Section } from "./api";
 import { Icon } from "./icons";
 import { notifyChanged } from "./sync";
+import { afterExit, EXIT_MS } from "./motion";
 import { WhenPicker } from "./WhenPicker";
 
 interface Props {
@@ -26,6 +27,7 @@ export function EdgeEditor({ note, sections, backLabel, autoFocus, onBack, onSav
   const timer = useRef<number | undefined>(undefined);
   const bodyRef = useRef<HTMLTextAreaElement>(null);
   const [focusItem, setFocusItem] = useState<string | null>(null);
+  const [leaving, setLeaving] = useState(false);
   const [title, body] = splitText(draft.text);
 
   const flush = useCallback(async () => {
@@ -77,17 +79,20 @@ export function EdgeEditor({ note, sections, backLabel, autoFocus, onBack, onSav
 
   const trash = async () => {
     await flush();
+    setLeaving(true);
+    await afterExit(EXIT_MS.leave);
     try {
       await api.trashNote(note.id);
       notifyChanged("edge");
       onTrashed(note.id);
     } catch {
       // Se puede reintentar.
+      setLeaving(false);
     }
   };
 
   return (
-    <div className={`ee c-${draft.color}`}>
+    <div className={`ee c-${draft.color}${leaving ? " leaving" : ""}`}>
       <div className="ee-bar">
         <button className="back" onClick={() => void flush().then(onBack)} title="Volver a la lista">
           {Icon.back}
@@ -157,15 +162,16 @@ export function EdgeEditor({ note, sections, backLabel, autoFocus, onBack, onSav
                     }
                   }}
                 />
-                <button className="x" title="Quitar ítem" onClick={() => setItems(draftRef.current.checklist.filter((i) => i.id !== item.id))}>
-                  ×
+                <button className="x" title="Quitar ítem" aria-label="Quitar ítem" onClick={() => setItems(draftRef.current.checklist.filter((i) => i.id !== item.id))}>
+                  {Icon.close}
                 </button>
               </li>
             ))}
           </ul>
         )}
         <button className="ee-add" onClick={addItem}>
-          + ítem de lista
+          {Icon.list}
+          Ítem de lista
         </button>
       </div>
 

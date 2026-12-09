@@ -1349,9 +1349,9 @@ html.edge body {
   }
 
   .tabs .menu {
-    display: block;
-    padding: 6px 10px;
-    font-size: 18px;
+    display: grid;
+    place-items: center;
+    padding: 6px 8px;
     color: var(--frame-ink);
   }
 
@@ -1446,11 +1446,6 @@ html.edge body {
   height: 16px;
   display: block;
   flex: none;
-}
-
-.cal-tab .ico {
-  width: 15px;
-  height: 15px;
 }
 
 /* ---------- Fecha de una nota ---------- */
@@ -1982,7 +1977,7 @@ html.edge body {
 }
 
 @media (max-width: 760px) {
-  .cal-tab .lbl {
+  .icon-tab .lbl {
     display: none;
   }
 

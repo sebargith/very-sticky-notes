@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import { noteTitle, splitText, type Note, type Section } from "./api";
 import { todayKey, whenLabel } from "./dates";
 
@@ -13,7 +14,7 @@ export function CompactNoteGrid({ notes, sections, onOpenNote }: Props) {
   return (
     <div className="grid">
       {notes.length === 0 && <p className="none">No hay notas aquí.</p>}
-      {notes.map((note) => {
+      {notes.map((note, i) => {
         const body = splitText(note.text)[1].trim();
         const done = note.checklist.filter((item) => item.done).length;
         const section = sections.find((item) => item.id === note.sectionId)?.name ?? "Suelta";
@@ -22,6 +23,7 @@ export function CompactNoteGrid({ notes, sections, onOpenNote }: Props) {
           <button
             key={note.id}
             className={`sticky c-${note.color}`}
+            style={{ "--i": i } as CSSProperties}
             onClick={() => onOpenNote(note.id)}
             title="Editar nota"
           >
