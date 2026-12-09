@@ -58,6 +58,11 @@ export function WhenPicker({ note, onChange }: Props) {
         title="Hora (opcional)"
         onChange={(e) => onChange({ time: e.target.value || null })}
       />
+      {note.time && (
+        <span className="bell" title={`Aviso a las ${note.time} en el PC y el celular`} aria-label="Con aviso">
+          {Icon.bell}
+        </span>
+      )}
       <label className="rep" title="Repetir">
         {Icon.repeat}
         <select

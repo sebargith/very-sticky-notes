@@ -2082,3 +2082,48 @@ html.edge body {
 .edge-root .ee-when .when select {
   max-width: 100px;
 }
+/* ---------- Avisos y exportar ---------- */
+
+.when .bell {
+  display: inline-grid;
+  color: color-mix(in srgb, var(--accent) 65%, var(--ink));
+}
+
+.when .bell .ico,
+.cal-note .ico {
+  width: 14px;
+  height: 14px;
+}
+
+.cal-note > span:has(.ico) {
+  margin-top: 2px;
+  color: var(--ink2);
+}
+
+.cal-export {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 4px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 13px;
+  color: var(--ink2);
+}
+
+.cal-export:hover {
+  background: rgb(31 33 36 / 6%);
+  color: var(--ink);
+}
+
+.cal-saved {
+  margin-right: 6px;
+  font-size: 12.5px;
+  color: var(--c-green);
+}
+
+@media (max-width: 1100px) {
+  .cal-export span {
+    display: none;
+  }
+}

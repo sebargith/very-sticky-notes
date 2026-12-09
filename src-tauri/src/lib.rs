@@ -3,6 +3,7 @@ mod desktop;
 #[cfg(desktop)]
 mod edge;
 mod model;
+mod reminders;
 mod replica;
 mod store;
 mod sync;
@@ -97,9 +98,28 @@ fn clear_day_mark(state: State<AppState>, date: String) -> Result<()> {
     state.with(|s| s.clear_day_mark(&date))
 }
 
+/// Guarda el calendario exportado (.ics) en Descargas y lo muestra en el explorador.
+#[cfg(desktop)]
+#[tauri::command]
+fn export_calendar(app: tauri::AppHandle, content: String) -> std::result::Result<String, String> {
+    let dir = app.path().download_dir().map_err(|e| e.to_string())?;
+    let mut path = dir.join("Very Sticky Notes - calendario.ics");
+    for n in 2.. {
+        if !path.exists() {
+            break;
+        }
+        path = dir.join(format!("Very Sticky Notes - calendario ({n}).ics"));
+    }
+    std::fs::write(&path, content).map_err(|e| e.to_string())?;
+    let _ = tauri_plugin_opener::reveal_item_in_dir(&path);
+    Ok(path.display().to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let builder = tauri::Builder::default().plugin(tauri_plugin_opener::init());
+    let builder = tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init());
 
     #[cfg(desktop)]
     let builder = builder.manage(edge::EdgeState::default()).on_window_event(|w, e| {
@@ -126,6 +146,7 @@ pub fn run() {
         store.purge_trash(model::now_ms())?;
         app.manage(AppState(Mutex::new(store)));
         sync_service::init(app.handle(), &dir);
+        reminders::init(app.handle());
 
         #[cfg(desktop)]
         {
@@ -140,6 +161,8 @@ pub fn run() {
         edge::edge_set_expanded,
         edge::edge_activity,
         edge::show_main,
+        export_calendar,
+        reminders::set_reminders,
         sync_service::sync_status,
         sync_service::desktop::pair_start,
         sync_service::desktop::pair_cancel,
@@ -162,6 +185,7 @@ pub fn run() {
     let builder = builder.invoke_handler(tauri::generate_handler![
         update::android::update_check,
         update::android::update_install,
+        reminders::set_reminders,
         sync_service::sync_status,
         sync_service::phone::sync_now,
         sync_service::phone::pair_join,

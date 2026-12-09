@@ -27,6 +27,8 @@ interface Props {
   onCreate: (date: string, text: string) => Promise<boolean>;
   onMove: (id: string, date: string) => void;
   onMark: (date: string, color: Color | null, label: string) => Promise<void>;
+  /** Exporta el calendario a un archivo .ics (solo en el PC). Devuelve dónde quedó. */
+  onExport?: () => Promise<string | null>;
 }
 
 /** Cuántas notas caben en una casilla del mes antes de resumir con "+N". */
@@ -38,7 +40,7 @@ const isOverdue = (n: Note, today: string) =>
   !!n.date && !n.repeat && n.date < today && n.checklist.some((i) => !i.done);
 
 /** Calendario mensual: notas por día, días marcados y lo que viene. */
-export function Calendar({ day: selected, onDay: setSelected, notes, sections, marks, onOpenNote, onCreate, onMove, onMark }: Props) {
+export function Calendar({ day: selected, onDay: setSelected, notes, sections, marks, onOpenNote, onCreate, onMove, onMark, onExport }: Props) {
   const today = todayKey();
   const [month, setMonth] = useState(() => {
     const d = dateOf(selected);
@@ -47,6 +49,14 @@ export function Calendar({ day: selected, onDay: setSelected, notes, sections, m
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [dragOver, setDragOver] = useState<string | null>(null);
+  const [exported, setExported] = useState<string | null>(null);
+
+  const exportIcs = async () => {
+    const path = await onExport?.();
+    if (!path) return;
+    setExported("Guardado en Descargas");
+    window.setTimeout(() => setExported(null), 5000);
+  };
 
   const days = useMemo(() => monthGrid(month.y, month.m), [month]);
   const dated = useMemo(() => notes.filter((n) => n.date), [notes]);
@@ -118,7 +128,8 @@ export function Calendar({ day: selected, onDay: setSelected, notes, sections, m
             {n.repeat && ` · ${REPEAT_NAMES[n.repeat].toLowerCase()}`}
           </small>
         </span>
-        {n.repeat && Icon.repeat}
+        {n.time && <span title="Con aviso">{Icon.bell}</span>}
+        {n.repeat && <span title={REPEAT_NAMES[n.repeat]}>{Icon.repeat}</span>}
       </button>
     );
   };
@@ -131,6 +142,17 @@ export function Calendar({ day: selected, onDay: setSelected, notes, sections, m
             {MONTHS[month.m]} <span>{month.y}</span>
           </h2>
           <span className="sp" />
+          {exported && <span className="cal-saved" role="status">{exported}</span>}
+          {onExport && (
+            <button
+              className="cal-export"
+              onClick={() => void exportIcs()}
+              title="Guardar las notas con fecha y los días marcados en un archivo .ics, para abrirlo en otra app de calendario"
+            >
+              {Icon.download}
+              <span>Exportar .ics</span>
+            </button>
+          )}
           <button className="cal-today" onClick={goToday} disabled={selected === today && today.startsWith(monthKey)}>
             Hoy
           </button>

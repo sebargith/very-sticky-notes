@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, matchesQuery, sortNotes, type Color, type DayMark, type Note, type Section } from "./api";
+import { api, matchesQuery, noteTitle, sortNotes, splitText, type Color, type DayMark, type Note, type Section } from "./api";
 import { Bands } from "./Bands";
 import { Calendar } from "./Calendar";
 import { todayKey } from "./dates";
+import { buildIcs } from "./ics";
+import { upcomingReminders } from "./reminders";
+import { invoke } from "@tauri-apps/api/core";
 import { Icon } from "./icons";
 import { NoteEditor } from "./NoteEditor";
 import { RecentNotes } from "./RecentNotes";
@@ -197,6 +200,40 @@ export default function App() {
     }
   };
 
+  // ---------- Avisos ----------
+
+  // Cada cambio en las notas (y cada hora, para avanzar la ventana) recalcula los próximos avisos.
+  const [clock, setClock] = useState(() => Date.now());
+  useEffect(() => {
+    const t = window.setInterval(() => setClock(Date.now()), 60 * 60 * 1000);
+    return () => window.clearInterval(t);
+  }, []);
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      const sectionName = (id: string | null) => sections.find((s) => s.id === id)?.name;
+      const items = upcomingReminders(notes, Date.now(), (n) => ({
+        title: noteTitle(n),
+        body: [n.time, sectionName(n.sectionId)].filter(Boolean).join(" · "),
+      }));
+      invoke("set_reminders", { items }).catch(() => {});
+    }, 800);
+    return () => window.clearTimeout(t);
+  }, [notes, sections, clock]);
+
+  const exportCalendar = async () => {
+    try {
+      const content = buildIcs(notes, marks, (n) => {
+        const [, body] = splitText(n.text);
+        const items = n.checklist.map((i) => `${i.done ? "[x]" : "[ ]"} ${i.text}`);
+        return { title: noteTitle(n), body: [body.trim(), ...items].filter(Boolean).join("\n") };
+      });
+      return await invoke<string>("export_calendar", { content });
+    } catch (e) {
+      onError(e);
+      return null;
+    }
+  };
+
   // Atajos: Ctrl+N nueva nota, Ctrl+K buscar, Alt+J / Alt+K siguiente y anterior.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -324,6 +361,7 @@ export default function App() {
             onCreate={createOn}
             onMove={(id, date) => void moveNote(id, date)}
             onMark={markDay}
+            onExport={isAndroid ? undefined : exportCalendar}
           />
         ) : view === "recientes" ? (
           <RecentNotes

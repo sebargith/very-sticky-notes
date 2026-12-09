@@ -52,6 +52,16 @@ export const Icon = {
       <path d="M3 7V6a2 2 0 012-2h7.5M10.5 2l2 2-2 2M13 9v1a2 2 0 01-2 2H3.5M5.5 14l-2-2 2-2" />
     </svg>
   ),
+  bell: (
+    <svg className="ico" viewBox="0 0 16 16" {...stroke}>
+      <path d="M4 11.5V7.5a4 4 0 018 0v4l1 1.5H3zM6.5 13.5a1.6 1.6 0 003 0" />
+    </svg>
+  ),
+  download: (
+    <svg className="ico" viewBox="0 0 16 16" {...stroke}>
+      <path d="M8 2.5v7.5M4.8 7L8 10.2 11.2 7M3 12.5v1h10v-1" />
+    </svg>
+  ),
   chevron: (dir: "left" | "right") => (
     <svg className="ico" viewBox="0 0 16 16" {...stroke} strokeWidth={1.7}>
       <path d={dir === "left" ? "M10 3.5L5.5 8l4.5 4.5" : "M6 3.5L10.5 8 6 12.5"} />
