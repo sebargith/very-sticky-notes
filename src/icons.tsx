@@ -41,6 +41,27 @@ export const Icon = {
       <path d="M10 3.5L5.5 8l4.5 4.5" />
     </svg>
   ),
+  calendar: (
+    <svg className="ico" viewBox="0 0 16 16" {...stroke}>
+      <rect x="2.5" y="3.5" width="11" height="10" rx="1.5" />
+      <path d="M2.5 6.5h11M5.5 2v3M10.5 2v3" />
+    </svg>
+  ),
+  repeat: (
+    <svg className="ico" viewBox="0 0 16 16" {...stroke}>
+      <path d="M3 7V6a2 2 0 012-2h7.5M10.5 2l2 2-2 2M13 9v1a2 2 0 01-2 2H3.5M5.5 14l-2-2 2-2" />
+    </svg>
+  ),
+  chevron: (dir: "left" | "right") => (
+    <svg className="ico" viewBox="0 0 16 16" {...stroke} strokeWidth={1.7}>
+      <path d={dir === "left" ? "M10 3.5L5.5 8l4.5 4.5" : "M6 3.5L10.5 8 6 12.5"} />
+    </svg>
+  ),
+  close: (
+    <svg className="ico" viewBox="0 0 16 16" {...stroke}>
+      <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />
+    </svg>
+  ),
   /** Candado: la pestaña se queda abierta aunque salga el mouse. */
   lock: (on: boolean) => (
     <svg className="ico" viewBox="0 0 16 16" {...stroke}>

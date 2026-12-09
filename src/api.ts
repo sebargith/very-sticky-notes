@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { Repeat } from "./dates";
 
 export const COLORS = ["yellow", "pink", "blue", "green", "orange", "purple"] as const;
 export type Color = (typeof COLORS)[number];
@@ -63,6 +64,19 @@ export interface Note {
   createdAt: number;
   updatedAt: number;
   deletedAt: number | null;
+  /** Día del calendario, `AAAA-MM-DD`. */
+  date: string | null;
+  /** `HH:MM`, solo con fecha. */
+  time: string | null;
+  repeat: Repeat | null;
+}
+
+/** Día marcado en el calendario. */
+export interface DayMark {
+  date: string;
+  color: Color;
+  label: string;
+  updatedAt: number;
 }
 
 export type Scope =
@@ -89,9 +103,16 @@ export const api = {
         color: n.color,
         pinned: n.pinned,
         checklist: n.checklist,
+        date: n.date ?? null,
+        time: n.date ? (n.time ?? null) : null,
+        repeat: n.date ? (n.repeat ?? null) : null,
       },
     }),
   trashNote: (id: string) => invoke<void>("trash_note", { id }),
   restoreNote: (id: string) => invoke<void>("restore_note", { id }),
   deleteNoteForever: (id: string) => invoke<void>("delete_note_forever", { id }),
+
+  listDayMarks: () => invoke<DayMark[]>("list_day_marks"),
+  setDayMark: (date: string, color: Color, label: string) => invoke<DayMark>("set_day_mark", { date, color, label }),
+  clearDayMark: (date: string) => invoke<void>("clear_day_mark", { date }),
 };

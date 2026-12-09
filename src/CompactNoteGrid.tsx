@@ -1,4 +1,5 @@
 import { noteTitle, splitText, type Note, type Section } from "./api";
+import { todayKey, whenLabel } from "./dates";
 
 interface Props {
   notes: Note[];
@@ -8,6 +9,7 @@ interface Props {
 
 /** Tarjetas compartidas por la pestaña del PC y la pantalla de inicio del celular. */
 export function CompactNoteGrid({ notes, sections, onOpenNote }: Props) {
+  const today = todayKey();
   return (
     <div className="grid">
       {notes.length === 0 && <p className="none">No hay notas aquí.</p>}
@@ -15,6 +17,7 @@ export function CompactNoteGrid({ notes, sections, onOpenNote }: Props) {
         const body = splitText(note.text)[1].trim();
         const done = note.checklist.filter((item) => item.done).length;
         const section = sections.find((item) => item.id === note.sectionId)?.name ?? "Suelta";
+        const when = whenLabel(note, today);
         return (
           <button
             key={note.id}
@@ -24,6 +27,7 @@ export function CompactNoteGrid({ notes, sections, onOpenNote }: Props) {
           >
             <b>{noteTitle(note)}</b>
             {body && <p>{body}</p>}
+            {when && <em className={`when-tag${note.date! < today && !note.repeat ? " past" : ""}`}>{when}</em>}
             <small>
               {section}
               {note.checklist.length > 0 ? ` · ${done}/${note.checklist.length}` : ""}

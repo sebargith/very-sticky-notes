@@ -9,13 +9,17 @@
 //! Estructura del documento:
 //! `notes` → `{id}` → { text, color, pinned, sectionId, createdAt, updatedAt, deletedAt, items → `{itemId}` → { text, done, order } }
 //! `sections` → `{id}` → { name, position, createdAt, updatedAt }
+//! `days` → `{AAAA-MM-DD}` → { color, label, updatedAt }
+//!
+//! Las notas también guardan `date`, `time` y `repeat` (calendario). Una versión anterior de la
+//! app no conoce esos campos y no los toca, así que sobreviven aunque edite la nota.
 
 use std::collections::HashMap;
 
 use loro::{ExportMode, LoroDoc, LoroMap, LoroValue, UpdateOptions, VersionVector};
 use serde::Deserialize;
 
-use crate::model::{ChecklistItem, Note, Section};
+use crate::model::{ChecklistItem, DayMark, Note, Section};
 
 pub struct Replica {
     doc: LoroDoc,
@@ -107,6 +111,9 @@ impl Replica {
         set_if_changed(&m, "createdAt", LoroValue::from(n.created_at))?;
         set_if_changed(&m, "updatedAt", LoroValue::from(n.updated_at))?;
         set_if_changed(&m, "deletedAt", n.deleted_at.map(LoroValue::from).unwrap_or(LoroValue::Null))?;
+        for (key, value) in [("date", &n.date), ("time", &n.time), ("repeat", &n.repeat)] {
+            set_if_changed(&m, key, value.as_deref().map(LoroValue::from).unwrap_or(LoroValue::Null))?;
+        }
 
         let items = m.ensure_mergeable_map("items").map_err(err)?;
         let wanted: HashMap<&str, (usize, &ChecklistItem)> =
@@ -128,6 +135,21 @@ impl Replica {
 
     pub fn remove_note(&self, id: &str) -> Result<()> {
         self.doc.get_map("notes").delete(id).map_err(err)?;
+        self.doc.commit();
+        Ok(())
+    }
+
+    pub fn put_day(&self, d: &DayMark) -> Result<()> {
+        let m = self.child_map("days", &d.date)?;
+        set_if_changed(&m, "color", LoroValue::from(d.color.as_str()))?;
+        set_if_changed(&m, "label", LoroValue::from(d.label.as_str()))?;
+        set_if_changed(&m, "updatedAt", LoroValue::from(d.updated_at))?;
+        self.doc.commit();
+        Ok(())
+    }
+
+    pub fn remove_day(&self, date: &str) -> Result<()> {
+        self.doc.get_map("days").delete(date).map_err(err)?;
         self.doc.commit();
         Ok(())
     }
@@ -176,6 +198,9 @@ impl Replica {
             updated_at: Option<i64>,
             deleted_at: Option<i64>,
             items: Option<HashMap<String, Item>>,
+            date: Option<String>,
+            time: Option<String>,
+            repeat: Option<String>,
         }
         let all: HashMap<String, N> = self.read("notes")?;
         Ok(all
@@ -203,9 +228,34 @@ impl Replica {
                     created_at: n.created_at.unwrap_or(0),
                     updated_at: n.updated_at.unwrap_or(0),
                     deleted_at: n.deleted_at,
+                    date: n.date,
+                    time: n.time,
+                    repeat: n.repeat,
                 }
             })
             .collect())
+    }
+
+    pub fn days(&self) -> Result<Vec<DayMark>> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct D {
+            color: Option<String>,
+            label: Option<String>,
+            updated_at: Option<i64>,
+        }
+        let all: HashMap<String, D> = self.read("days")?;
+        let mut out: Vec<DayMark> = all
+            .into_iter()
+            .map(|(date, d)| DayMark {
+                date,
+                color: d.color.unwrap_or_else(|| crate::model::DEFAULT_COLOR.to_owned()),
+                label: d.label.unwrap_or_default(),
+                updated_at: d.updated_at.unwrap_or(0),
+            })
+            .collect();
+        out.sort_by(|a, b| a.date.cmp(&b.date));
+        Ok(out)
     }
 
     fn child_map(&self, root: &str, id: &str) -> Result<LoroMap> {
@@ -242,6 +292,9 @@ mod tests {
             created_at: 1,
             updated_at: 1,
             deleted_at: None,
+            date: None,
+            time: None,
+            repeat: None,
         }
     }
 
@@ -305,6 +358,49 @@ mod tests {
         let back = Replica::from_snapshot(7, &r.snapshot().unwrap()).unwrap();
         assert_eq!(back.sections().unwrap()[0].name, "Casa");
         assert_eq!(back.notes().unwrap()[0].text, "Hola");
+    }
+
+    #[test]
+    fn fechas_y_marcas_de_dia_viajan() {
+        let pc = Replica::new(1).unwrap();
+        let cel = Replica::new(2).unwrap();
+        let mut n = note("n", "Dentista");
+        n.date = Some("2026-12-24".into());
+        n.time = Some("09:30".into());
+        n.repeat = Some("yearly".into());
+        pc.put_note(&n).unwrap();
+        pc.put_day(&DayMark { date: "2026-12-25".into(), color: "green".into(), label: "Feriado".into(), updated_at: 5 })
+            .unwrap();
+        sync(&pc, &cel);
+        assert_eq!(cel.notes().unwrap()[0], n);
+        assert_eq!(cel.days().unwrap()[0].label, "Feriado");
+
+        cel.remove_day("2026-12-25").unwrap();
+        n.date = None;
+        n.time = None;
+        n.repeat = None;
+        cel.put_note(&n).unwrap();
+        sync(&pc, &cel);
+        assert!(pc.days().unwrap().is_empty());
+        assert_eq!(pc.notes().unwrap()[0].date, None);
+    }
+
+    #[test]
+    fn una_version_anterior_no_borra_la_fecha() {
+        let nueva = Replica::new(1).unwrap();
+        let vieja = Replica::new(2).unwrap();
+        let mut n = note("n", "Viaje");
+        n.date = Some("2027-01-10".into());
+        nueva.put_note(&n).unwrap();
+        sync(&nueva, &vieja);
+        // Simula una app sin calendario: escribe solo los campos que conoce.
+        let m = vieja.child_map("notes", "n").unwrap();
+        m.insert("pinned", true).unwrap();
+        vieja.doc.commit();
+        sync(&nueva, &vieja);
+        let r = &nueva.notes().unwrap()[0];
+        assert!(r.pinned);
+        assert_eq!(r.date.as_deref(), Some("2027-01-10"));
     }
 
     #[test]

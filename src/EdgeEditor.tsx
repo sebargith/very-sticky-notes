@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { api, COLOR_NAMES, COLORS, joinText, splitText, type ChecklistItem, type Note, type Section } from "./api";
 import { Icon } from "./icons";
 import { notifyChanged } from "./sync";
+import { WhenPicker } from "./WhenPicker";
 
 interface Props {
   note: Note;
@@ -110,6 +111,10 @@ export function EdgeEditor({ note, sections, backLabel, autoFocus, onBack, onSav
         <button className="iconbtn danger" onClick={() => void trash()} title="Mandar a la papelera">
           {Icon.trash}
         </button>
+      </div>
+
+      <div className="ee-when">
+        <WhenPicker note={draft} onChange={(patch) => change(patch, true)} />
       </div>
 
       <div className="paper">

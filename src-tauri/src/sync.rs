@@ -609,6 +609,9 @@ mod tests {
                 color: "yellow".into(),
                 pinned: false,
                 checklist: vec![],
+                date: None,
+                time: None,
+                repeat: None,
             })
             .unwrap();
         let pair = std::sync::Arc::new(Mutex::new(Some(PairCode { code: "123456".into(), expires_ms: i64::MAX })));
@@ -647,7 +650,7 @@ mod tests {
         phone.lock().unwrap().save_note(&NoteInput {
             id: note.id.clone(), section_id: Some(section.id.clone()),
             text: "Texto inventado para prueba".into(), color: "green".into(),
-            pinned: false, checklist: vec![],
+            pinned: false, checklist: vec![], date: None, time: None, repeat: None,
         }).unwrap();
 
         let (addr, server) = serve_once(vault.clone(), pc.clone(), pair.clone());

@@ -10,8 +10,8 @@ use std::path::Path;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use crate::model::{
-    DEFAULT_COLOR, Note, NoteInput, Scope, Section, TRASH_RETENTION_DAYS, is_valid_color, new_id,
-    now_ms,
+    DEFAULT_COLOR, DayMark, Note, NoteInput, Scope, Section, TRASH_RETENTION_DAYS, is_valid_color,
+    is_valid_date, is_valid_repeat, is_valid_time, new_id, normalize_when, now_ms,
 };
 use crate::replica::{Replica, ReplicaError};
 
@@ -64,10 +64,24 @@ CREATE TABLE replica (
     peer  INTEGER NOT NULL,
     doc   BLOB NOT NULL
 );
+"#, r#"
+ALTER TABLE notes ADD COLUMN date TEXT;
+ALTER TABLE notes ADD COLUMN time TEXT;
+ALTER TABLE notes ADD COLUMN repeat TEXT;
+CREATE INDEX notes_by_date ON notes(date);
+CREATE TABLE day_marks (
+    date        TEXT PRIMARY KEY,
+    color       TEXT NOT NULL,
+    label       TEXT NOT NULL DEFAULT '',
+    updated_at  INTEGER NOT NULL
+);
 "#];
 
 const NOTE_COLUMNS: &str =
-    "id, section_id, text, color, pinned, checklist, created_at, updated_at, deleted_at";
+    "id, section_id, text, color, pinned, checklist, created_at, updated_at, deleted_at, date, time, repeat";
+
+/// Largo máximo de la etiqueta de un día marcado.
+const DAY_LABEL_MAX: usize = 60;
 
 pub struct Store {
     conn: Connection,
@@ -119,6 +133,10 @@ impl Store {
         for n in stmt.query_map([], note_from_row)? {
             replica.put_note(&n??)?;
         }
+        let mut stmt = conn.prepare("SELECT date, color, label, updated_at FROM day_marks")?;
+        for d in stmt.query_map([], day_from_row)? {
+            replica.put_day(&d?)?;
+        }
         conn.execute(
             "INSERT INTO replica (id, peer, doc) VALUES (1, ?1, ?2)",
             params![peer as i64, replica.snapshot()?],
@@ -149,6 +167,7 @@ impl Store {
         }
         let sections = self.replica.sections()?;
         let notes = self.replica.notes()?;
+        let days = self.replica.days()?;
         let tx = self.conn.transaction()?;
         let section_ids: HashSet<&str> = sections.iter().map(|s| s.id.as_str()).collect();
         for s in &sections {
@@ -163,11 +182,13 @@ impl Store {
             // Una sección borrada en otro dispositivo deja la nota sin sección.
             let section = n.section_id.as_deref().filter(|id| section_ids.contains(id));
             let color = if is_valid_color(&n.color) { n.color.as_str() } else { DEFAULT_COLOR };
+            let (date, time, repeat) = normalize_when(n.date.clone(), n.time.clone(), n.repeat.clone());
             tx.execute(
                 &format!(
-                    "INSERT INTO notes ({NOTE_COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+                    "INSERT INTO notes ({NOTE_COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
                      ON CONFLICT(id) DO UPDATE SET section_id = ?2, text = ?3, color = ?4, pinned = ?5,
-                       checklist = ?6, created_at = ?7, updated_at = ?8, deleted_at = ?9"
+                       checklist = ?6, created_at = ?7, updated_at = ?8, deleted_at = ?9,
+                       date = ?10, time = ?11, repeat = ?12"
                 ),
                 params![
                     n.id,
@@ -178,8 +199,19 @@ impl Store {
                     serde_json::to_string(&n.checklist)?,
                     n.created_at,
                     n.updated_at,
-                    n.deleted_at
+                    n.deleted_at,
+                    date,
+                    time,
+                    repeat
                 ],
+            )?;
+        }
+        tx.execute("DELETE FROM day_marks", [])?;
+        for d in days.iter().filter(|d| is_valid_date(&d.date)) {
+            let color = if is_valid_color(&d.color) { d.color.as_str() } else { DEFAULT_COLOR };
+            tx.execute(
+                "INSERT INTO day_marks (date, color, label, updated_at) VALUES (?1, ?2, ?3, ?4)",
+                params![d.date, color, d.label, d.updated_at],
             )?;
         }
         for (table, keep) in [("notes", &note_ids), ("sections", &section_ids)] {
@@ -329,6 +361,9 @@ impl Store {
             created_at: now,
             updated_at: now,
             deleted_at: None,
+            date: None,
+            time: None,
+            repeat: None,
         };
         self.conn.execute(
             "INSERT INTO notes (id, section_id, text, color, pinned, checklist, created_at, updated_at)
@@ -351,8 +386,19 @@ impl Store {
 
     pub fn save_note(&self, input: &NoteInput) -> Result<Note> {
         check_color(&input.color)?;
+        if let Some(d) = input.date.as_deref().filter(|d| !is_valid_date(d)) {
+            return Err(Error::Invalid(format!("fecha {d}")));
+        }
+        if let Some(t) = input.time.as_deref().filter(|t| !is_valid_time(t)) {
+            return Err(Error::Invalid(format!("hora {t}")));
+        }
+        if let Some(r) = input.repeat.as_deref().filter(|r| !is_valid_repeat(r)) {
+            return Err(Error::Invalid(format!("repetición {r}")));
+        }
+        let (date, time, repeat) = normalize_when(input.date.clone(), input.time.clone(), input.repeat.clone());
         let changed = self.conn.execute(
-            "UPDATE notes SET section_id = ?2, text = ?3, color = ?4, pinned = ?5, checklist = ?6, updated_at = ?7
+            "UPDATE notes SET section_id = ?2, text = ?3, color = ?4, pinned = ?5, checklist = ?6, updated_at = ?7,
+               date = ?8, time = ?9, repeat = ?10
              WHERE id = ?1",
             params![
                 input.id,
@@ -361,7 +407,10 @@ impl Store {
                 input.color,
                 input.pinned,
                 serde_json::to_string(&input.checklist)?,
-                now_ms()
+                now_ms(),
+                date,
+                time,
+                repeat
             ],
         )?;
         if changed == 0 {
@@ -410,6 +459,42 @@ impl Store {
         Ok(old.len())
     }
 
+    // ---------- Días marcados ----------
+
+    pub fn list_day_marks(&self) -> Result<Vec<DayMark>> {
+        let mut stmt = self.conn.prepare("SELECT date, color, label, updated_at FROM day_marks ORDER BY date")?;
+        let rows = stmt.query_map([], day_from_row)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Marca un día con un color y una etiqueta (o cambia la marca que tenía).
+    pub fn set_day_mark(&self, date: &str, color: &str, label: &str) -> Result<DayMark> {
+        if !is_valid_date(date) {
+            return Err(Error::Invalid(format!("fecha {date}")));
+        }
+        check_color(color)?;
+        let mark = DayMark {
+            date: date.to_owned(),
+            color: color.to_owned(),
+            label: label.trim().chars().take(DAY_LABEL_MAX).collect(),
+            updated_at: now_ms(),
+        };
+        self.conn.execute(
+            "INSERT INTO day_marks (date, color, label, updated_at) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(date) DO UPDATE SET color = ?2, label = ?3, updated_at = ?4",
+            params![mark.date, mark.color, mark.label, mark.updated_at],
+        )?;
+        self.replica.put_day(&mark)?;
+        self.persist_replica()?;
+        Ok(mark)
+    }
+
+    pub fn clear_day_mark(&self, date: &str) -> Result<()> {
+        self.conn.execute("DELETE FROM day_marks WHERE date = ?1", [date])?;
+        self.replica.remove_day(date)?;
+        self.persist_replica()
+    }
+
     fn set_deleted(&self, id: &str, deleted_at: Option<i64>) -> Result<()> {
         let changed = self.conn.execute(
             "UPDATE notes SET deleted_at = ?2, updated_at = ?3 WHERE id = ?1",
@@ -448,6 +533,15 @@ fn section_from_row(r: &Row) -> rusqlite::Result<Section> {
     })
 }
 
+fn day_from_row(r: &Row) -> rusqlite::Result<DayMark> {
+    Ok(DayMark {
+        date: r.get(0)?,
+        color: r.get(1)?,
+        label: r.get(2)?,
+        updated_at: r.get(3)?,
+    })
+}
+
 fn note_from_row(r: &Row) -> rusqlite::Result<Result<Note>> {
     let checklist: String = r.get(5)?;
     let checklist = match serde_json::from_str(&checklist) {
@@ -464,6 +558,9 @@ fn note_from_row(r: &Row) -> rusqlite::Result<Result<Note>> {
         created_at: r.get(6)?,
         updated_at: r.get(7)?,
         deleted_at: r.get(8)?,
+        date: r.get(9)?,
+        time: r.get(10)?,
+        repeat: r.get(11)?,
     }))
 }
 
@@ -480,7 +577,98 @@ mod tests {
             color: note.color.clone(),
             pinned: note.pinned,
             checklist: note.checklist.clone(),
+            date: note.date.clone(),
+            time: note.time.clone(),
+            repeat: note.repeat.clone(),
         }
+    }
+
+    #[test]
+    fn fecha_hora_y_repeticion() {
+        let s = Store::open_in_memory().unwrap();
+        let n = s.create_note(None, None).unwrap();
+        assert_eq!(n.date, None);
+
+        let mut inp = input_from(&n);
+        inp.date = Some("2026-12-24".into());
+        inp.time = Some("20:00".into());
+        inp.repeat = Some("yearly".into());
+        let saved = s.save_note(&inp).unwrap();
+        assert_eq!(saved.date.as_deref(), Some("2026-12-24"));
+        assert_eq!(saved.time.as_deref(), Some("20:00"));
+        assert_eq!(saved.repeat.as_deref(), Some("yearly"));
+
+        // Sin fecha no quedan ni hora ni repetición.
+        inp.date = None;
+        let saved = s.save_note(&inp).unwrap();
+        assert_eq!((saved.time, saved.repeat), (None, None));
+
+        for (d, t, r) in [("2026-02-29", None, None), ("2026-13-01", None, None), ("2026-12-01", Some("24:00"), None), ("2026-12-01", None, Some("daily"))] {
+            let mut bad = input_from(&n);
+            bad.date = Some(d.into());
+            bad.time = t.map(Into::into);
+            bad.repeat = r.map(Into::into);
+            assert!(s.save_note(&bad).is_err(), "{d} {t:?} {r:?}");
+        }
+        let mut leap = input_from(&n);
+        leap.date = Some("2028-02-29".into());
+        assert!(s.save_note(&leap).is_ok());
+    }
+
+    #[test]
+    fn marcas_de_dia() {
+        let mut s = Store::open_in_memory().unwrap();
+        let m = s.set_day_mark("2026-12-25", "green", "  Feriado  ").unwrap();
+        assert_eq!(m.label, "Feriado");
+        s.set_day_mark("2026-12-25", "pink", "Navidad").unwrap();
+        s.set_day_mark("2026-12-31", "blue", "").unwrap();
+        let all = s.list_day_marks().unwrap();
+        assert_eq!(all.len(), 2);
+        assert_eq!((all[0].color.as_str(), all[0].label.as_str()), ("pink", "Navidad"));
+        assert!(s.set_day_mark("2026-12-32", "pink", "").is_err());
+        assert!(s.set_day_mark("2026-12-30", "negro", "").is_err());
+
+        let mut otro = Store::open_in_memory().unwrap();
+        sync(&mut s, &mut otro);
+        assert_eq!(otro.list_day_marks().unwrap(), all);
+        otro.clear_day_mark("2026-12-31").unwrap();
+        sync(&mut s, &mut otro);
+        assert_eq!(s.list_day_marks().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn la_fecha_viaja_entre_dispositivos() {
+        let mut pc = Store::open_in_memory().unwrap();
+        let mut cel = Store::open_in_memory().unwrap();
+        let n = pc.create_note(None, None).unwrap();
+        let mut inp = input_from(&n);
+        inp.date = Some("2027-03-15".into());
+        inp.time = Some("08:15".into());
+        pc.save_note(&inp).unwrap();
+        sync(&mut pc, &mut cel);
+        let r = cel.get_note(&n.id).unwrap();
+        assert_eq!(r.date.as_deref(), Some("2027-03-15"));
+        assert_eq!(r.time.as_deref(), Some("08:15"));
+    }
+
+    #[test]
+    fn base_anterior_al_calendario_se_migra() {
+        let dir = std::env::temp_dir().join(format!("vsn-cal-{}", new_id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("notes.db");
+        let id = {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(MIGRATIONS[0]).unwrap();
+            conn.execute_batch(MIGRATIONS[1]).unwrap();
+            conn.execute_batch("PRAGMA user_version = 2;").unwrap();
+            drop(conn);
+            // Primera apertura con la versión nueva: crea la réplica y aplica la migración 3.
+            Store::open(&path).unwrap().create_note(None, None).unwrap().id
+        };
+        let s = Store::open(&path).unwrap();
+        assert_eq!(s.get_note(&id).unwrap().date, None);
+        drop(s);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

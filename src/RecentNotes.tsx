@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { Note, Section } from "./api";
+import { todayKey } from "./dates";
 import { CompactNoteGrid } from "./CompactNoteGrid";
 import { noteInCompactTab, notesForCompactTab } from "./compactNotes";
 import { Icon } from "./icons";
@@ -12,8 +13,8 @@ interface Props {
   onText: (text: string) => void;
   onTab: (tab: string) => void;
   onOpenNote: (id: string) => void;
-  onNewNote: (sectionId: string | null, pinned: boolean) => Promise<void>;
-  onCapture: (text: string, sectionId: string | null, pinned: boolean) => Promise<boolean>;
+  onNewNote: (sectionId: string | null, pinned: boolean, date?: string | null) => Promise<void>;
+  onCapture: (text: string, sectionId: string | null, pinned: boolean, date?: string | null) => Promise<boolean>;
 }
 
 /** Inicio móvil con las mismas notas, pestañas y captura del panel pequeño. */
@@ -21,6 +22,7 @@ export function RecentNotes({ notes, sections, tab, text, onText, onTab, onOpenN
   const [busy, setBusy] = useState(false);
   const tabs = [
     { key: "recent", label: "Recientes" },
+    { key: "agenda", label: "Agenda" },
     { key: "pinned", label: "Fijadas" },
     ...sections.map((section) => ({ key: section.id, label: section.name })),
     { key: "none", label: "Sueltas" },
@@ -33,8 +35,10 @@ export function RecentNotes({ notes, sections, tab, text, onText, onTab, onOpenN
     if (busy) return;
     setBusy(true);
     try {
-      if (!text.trim()) await onNewNote(sectionId, current.key === "pinned");
-      else if (await onCapture(text.trim(), sectionId, current.key === "pinned")) onText("");
+      // En Agenda, lo anotado queda para hoy.
+      const date = current.key === "agenda" ? todayKey() : null;
+      if (!text.trim()) await onNewNote(sectionId, current.key === "pinned", date);
+      else if (await onCapture(text.trim(), sectionId, current.key === "pinned", date)) onText("");
     } finally {
       setBusy(false);
     }
@@ -63,7 +67,7 @@ export function RecentNotes({ notes, sections, tab, text, onText, onTab, onOpenN
           <input
             value={text}
             onChange={(event) => onText(event.target.value)}
-            placeholder={current.key === "recent" ? "Anotar algo nuevo…" : `Anotar en ${current.label}…`}
+            placeholder={current.key === "recent" ? "Anotar algo nuevo…" : current.key === "agenda" ? "Anotar para hoy…" : `Anotar en ${current.label}…`}
             aria-label="Captura rápida"
             disabled={busy}
           />

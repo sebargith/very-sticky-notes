@@ -9,6 +9,7 @@ import {
   type Note,
   type Section,
 } from "./api";
+import { WhenPicker } from "./WhenPicker";
 
 interface Props {
   note: Note;
@@ -122,6 +123,9 @@ export function NoteEditor({ note, sections, position, total, autoFocus, onSaved
           >
             {draft.pinned ? "Fijada" : "Fijar"}
           </button>
+          <span className={`chip cs when-chip${draft.date ? " set" : ""}`}>
+            <WhenPicker note={draft} onChange={(patch) => change(patch, true)} />
+          </span>
           <span className="chip cs">creada el {dateFmt.format(draft.createdAt)}</span>
           <span className="nav">
             <kbd className="cs">Alt K</kbd> {position} de {total} <kbd className="cs">Alt J</kbd>

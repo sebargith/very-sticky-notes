@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, sortNotes, type Note, type Section } from "./api";
+import { todayKey } from "./dates";
 import { CompactNoteGrid } from "./CompactNoteGrid";
 import { noteInCompactTab, notesForCompactTab } from "./compactNotes";
 import { EdgeEditor } from "./EdgeEditor";
@@ -167,6 +168,7 @@ export function EdgeApp() {
 
   const tabs = [
     { key: "recent", label: "Recientes" },
+    { key: "agenda", label: "Agenda" },
     { key: "pinned", label: "Fijadas" },
     ...sections.slice(0, 6).map((s) => ({ key: s.id, label: s.name })),
     { key: "none", label: "Sueltas" },
@@ -183,7 +185,8 @@ export function EdgeApp() {
     try {
       const sectionId = sections.some((s) => s.id === tab) ? tab : null;
       const n = await api.createNote(sectionId);
-      await api.saveNote({ ...n, text: t, pinned: tab === "pinned" });
+      // En Agenda, lo anotado queda para hoy.
+      await api.saveNote({ ...n, text: t, pinned: tab === "pinned", date: tab === "agenda" ? todayKey() : null });
       setText("");
       notifyChanged("edge");
       await load();
@@ -203,7 +206,8 @@ export function EdgeApp() {
     try {
       const sectionId = sections.some((s) => s.id === tab) ? tab : null;
       let n = await api.createNote(sectionId);
-      if (tab === "pinned") n = await api.saveNote({ ...n, pinned: true });
+      if (tab === "pinned" || tab === "agenda")
+        n = await api.saveNote({ ...n, pinned: tab === "pinned", date: tab === "agenda" ? todayKey() : null });
       setNotes((ns) => sortNotes([n, ...ns]));
       notifyChanged("edge");
       setFocusNew(n.id);
@@ -296,7 +300,7 @@ export function EdgeApp() {
                     <input
                       ref={inputRef}
                       value={text}
-                      placeholder={current.key === "recent" ? "Anotar algo nuevo…" : `Anotar en ${current.label}…`}
+                      placeholder={current.key === "recent" ? "Anotar algo nuevo…" : current.key === "agenda" ? "Anotar para hoy…" : `Anotar en ${current.label}…`}
                       onChange={(e) => setText(e.target.value)}
                       onKeyDown={(e) => {
                         if (e.key === "Enter") void capture();

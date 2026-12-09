@@ -1,17 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readFile } from "node:fs/promises";
-import ts from "typescript";
+import { loadTs } from "./loadTs.mjs";
 
-const source = await readFile(new URL("../src/compactNotes.ts", import.meta.url), "utf8");
-const { outputText } = ts.transpileModule(source, {
-  compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.ESNext },
-});
-const { notesForCompactTab } = await import(`data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`);
+const { notesForCompactTab } = await loadTs("compactNotes", "dates");
 
 const fixture = (id, updatedAt, extra = {}) => ({
   id, sectionId: null, color: "yellow", pinned: false,
-  text: "Ejemplo inventado", checklist: [], createdAt: 1, updatedAt, deletedAt: null, ...extra,
+  text: "Ejemplo inventado", checklist: [], createdAt: 1, updatedAt, deletedAt: null,
+  date: null, time: null, repeat: null, ...extra,
 });
 
 test("Recientes muestra primero la editada más recientemente, aunque otra esté fijada", () => {
@@ -43,4 +39,17 @@ test("las pestañas de sección, fijadas y sueltas filtran independientemente", 
 test("una sección sin notas y una colección vacía se pueden mostrar", () => {
   assert.deepEqual(notesForCompactTab([], "recent"), []);
   assert.deepEqual(notesForCompactTab([fixture("a", 1)], "otra-seccion"), []);
+});
+
+test("Agenda muestra lo que viene en orden de fecha y hora, sin lo pasado", () => {
+  const today = "2026-12-08";
+  const notes = [
+    fixture("sin-fecha", 9),
+    fixture("pasada", 8, { date: "2026-12-01" }),
+    fixture("viernes", 7, { date: "2026-12-11" }),
+    fixture("hoy-tarde", 6, { date: today, time: "18:00" }),
+    fixture("hoy-temprano", 5, { date: today, time: "08:00" }),
+    fixture("semanal", 4, { date: "2026-11-30", repeat: "weekly" }), // lunes: el próximo es el 14
+  ];
+  assert.deepEqual(notesForCompactTab(notes, "agenda", today).map(n => n.id), ["hoy-temprano", "hoy-tarde", "viernes", "semanal"]);
 });

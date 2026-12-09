@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, matchesQuery, sortNotes, type Color, type Note, type Section } from "./api";
+import { api, matchesQuery, sortNotes, type Color, type DayMark, type Note, type Section } from "./api";
 import { Bands } from "./Bands";
+import { Calendar } from "./Calendar";
+import { todayKey } from "./dates";
+import { Icon } from "./icons";
 import { NoteEditor } from "./NoteEditor";
 import { RecentNotes } from "./RecentNotes";
 import { Sidebar, type SecFilter } from "./Sidebar";
@@ -8,7 +11,7 @@ import { Trash } from "./Trash";
 import { notifyChanged, onChanged, onEvent } from "./sync";
 import { isAndroid, UpdateBanner } from "./UpdateBanner";
 
-type Tab = "notas" | "papelera";
+type Tab = "notas" | "calendario" | "papelera";
 type View = "foco" | "bandas" | "recientes";
 
 const inSection = (n: Note, f: SecFilter) =>
@@ -18,6 +21,8 @@ export default function App() {
   const [sections, setSections] = useState<Section[]>([]);
   const [notes, setNotes] = useState<Note[]>([]);
   const [trash, setTrash] = useState<Note[]>([]);
+  const [marks, setMarks] = useState<DayMark[]>([]);
+  const [calDay, setCalDay] = useState(todayKey);
   const [tab, setTab] = useState<Tab>("notas");
   const [view, setView] = useState<View>(isAndroid ? "recientes" : "foco");
   const [recentTab, setRecentTab] = useState("recent");
@@ -36,14 +41,16 @@ export default function App() {
 
   const reload = useCallback(async () => {
     try {
-      const [s, n, t] = await Promise.all([
+      const [s, n, t, m] = await Promise.all([
         api.listSections(),
         api.listNotes({ kind: "all" }, ""),
         api.listNotes({ kind: "trash" }, ""),
+        api.listDayMarks(),
       ]);
       setSections(s);
       setNotes(n);
       setTrash(t);
+      setMarks(m);
     } catch (e) {
       onError(e);
     }
@@ -110,11 +117,11 @@ export default function App() {
   };
 
   const newNote = useCallback(
-    async (sectionId?: string | null, pinned = false) => {
+    async (sectionId?: string | null, pinned = false, date: string | null = null) => {
       try {
         const sec = sectionId !== undefined ? sectionId : secFilter.kind === "section" ? secFilter.id : null;
         let n = await api.createNote(sec, colorFilter ?? undefined);
-        if (pinned) n = await api.saveNote({ ...n, pinned: true });
+        if (pinned || date) n = await api.saveNote({ ...n, pinned, date });
         setNotes((ns) => sortNotes([n, ...ns]));
         notifyChanged("main");
         setQuery("");
@@ -139,16 +146,54 @@ export default function App() {
     setFocusNew(null);
   };
 
-  const captureRecent = async (text: string, sectionId: string | null, pinned: boolean) => {
+  const captureRecent = async (text: string, sectionId: string | null, pinned: boolean, date: string | null = null) => {
     try {
       const created = await api.createNote(sectionId, colorFilter ?? undefined);
-      const note = await api.saveNote({ ...created, text, pinned });
+      const note = await api.saveNote({ ...created, text, pinned, date });
       setNotes((ns) => sortNotes([note, ...ns.filter((item) => item.id !== note.id)]));
       notifyChanged("main");
       return true;
     } catch (e) {
       onError(e);
       return false;
+    }
+  };
+
+  // ---------- Calendario ----------
+
+  const createOn = async (date: string, text: string) => {
+    const sec = secFilter.kind === "section" ? secFilter.id : null;
+    if (!text) {
+      await newNote(sec, false, date);
+      return true;
+    }
+    return captureRecent(text, sec, false, date);
+  };
+
+  const moveNote = async (id: string, date: string) => {
+    const n = notes.find((x) => x.id === id);
+    if (!n || n.date === date) return;
+    try {
+      const saved = await api.saveNote({ ...n, date });
+      setNotes((ns) => sortNotes(ns.map((x) => (x.id === id ? saved : x))));
+      notifyChanged("main");
+    } catch (e) {
+      onError(e);
+    }
+  };
+
+  const markDay = async (date: string, color: Color | null, label: string) => {
+    try {
+      if (color) {
+        const m = await api.setDayMark(date, color, label);
+        setMarks((ms) => [...ms.filter((x) => x.date !== date), m].sort((a, b) => a.date.localeCompare(b.date)));
+      } else {
+        await api.clearDayMark(date);
+        setMarks((ms) => ms.filter((x) => x.date !== date));
+      }
+      notifyChanged("main");
+    } catch (e) {
+      onError(e);
     }
   };
 
@@ -185,6 +230,15 @@ export default function App() {
         <span className="brand">Very Sticky Notes</span>
         <button className={`tab cs${tab === "notas" ? " on" : ""}`} onClick={() => isAndroid ? showRecents() : setTab("notas")}>
           {isAndroid ? (view === "foco" && tab === "notas" ? "← Recientes" : "Recientes") : "Notas"} <b>{notes.length}</b>
+        </button>
+        <button
+          className={`tab cs cal-tab${tab === "calendario" ? " on" : ""}`}
+          onClick={() => setTab("calendario")}
+          title="Calendario"
+          aria-label="Calendario"
+        >
+          {Icon.calendar}
+          <span className="lbl">Calendario</span>
         </button>
         <button className={`tab cs${tab === "papelera" ? " on" : ""}`} onClick={() => setTab("papelera")}>
           Papelera <b>{trash.length}</b>
@@ -259,6 +313,18 @@ export default function App() {
 
         {tab === "papelera" ? (
           <Trash notes={trash} onChanged={reloadAndNotify} onError={onError} />
+        ) : tab === "calendario" ? (
+          <Calendar
+            day={calDay}
+            onDay={setCalDay}
+            notes={bySection.filter((n) => inSection(n, secFilter))}
+            sections={sections}
+            marks={marks}
+            onOpenNote={openNote}
+            onCreate={createOn}
+            onMove={(id, date) => void moveNote(id, date)}
+            onMark={markDay}
+          />
         ) : view === "recientes" ? (
           <RecentNotes
             notes={bySection}

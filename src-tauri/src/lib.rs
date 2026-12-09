@@ -15,7 +15,7 @@ use tauri::{Manager, State};
 #[cfg(desktop)]
 use tauri::WindowEvent;
 
-use model::{Note, NoteInput, Scope, Section};
+use model::{DayMark, Note, NoteInput, Scope, Section};
 use store::{Result, Store};
 
 pub(crate) struct AppState(pub(crate) Mutex<Store>);
@@ -82,6 +82,21 @@ fn delete_note_forever(state: State<AppState>, id: String) -> Result<()> {
     state.with(|s| s.delete_note_forever(&id))
 }
 
+#[tauri::command]
+fn list_day_marks(state: State<AppState>) -> Result<Vec<DayMark>> {
+    state.with(|s| s.list_day_marks())
+}
+
+#[tauri::command]
+fn set_day_mark(state: State<AppState>, date: String, color: String, label: String) -> Result<DayMark> {
+    state.with(|s| s.set_day_mark(&date, &color, &label))
+}
+
+#[tauri::command]
+fn clear_day_mark(state: State<AppState>, date: String) -> Result<()> {
+    state.with(|s| s.clear_day_mark(&date))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default().plugin(tauri_plugin_opener::init());
@@ -138,6 +153,9 @@ pub fn run() {
         trash_note,
         restore_note,
         delete_note_forever,
+        list_day_marks,
+        set_day_mark,
+        clear_day_mark,
     ]);
 
     #[cfg(target_os = "android")]
@@ -157,6 +175,9 @@ pub fn run() {
         trash_note,
         restore_note,
         delete_note_forever,
+        list_day_marks,
+        set_day_mark,
+        clear_day_mark,
     ]);
 
     builder

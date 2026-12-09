@@ -78,6 +78,12 @@ Límites aceptados: el sistema operativo (Windows y Android) ve las notas descif
 - Viajan como un dato de la nota. Cada dispositivo programa su notificación local; al marcar hecho en uno, el otro la cancela al sincronizar.
 - Ajuste: que suenen en todos los dispositivos, solo en el celular o solo en el PC.
 
+### Calendario
+- Una nota puede tener **fecha** (`AAAA-MM-DD`, día local sin zona horaria), **hora** opcional (`HH:MM`) y **repetición** (cada semana, mes o año, desde su fecha). El 31 cae el último día en los meses cortos y el 29 de febrero, el 28 en años no bisiestos.
+- **Días marcados**: un color y una etiqueta corta por día (feriado, viaje…), en la raíz `days` de la réplica; el último cambio gana.
+- Vista mensual (lunes primero) con las notas de cada día, arrastrar una nota a otro día, captura por día, notas **atrasadas** (fecha pasada con ítems sin marcar) y **próximamente**. En el panel del borde y en el celular, pestaña **Agenda** con lo que viene; lo anotado ahí queda para hoy.
+- Una versión anterior de la app ignora fecha, hora y repetición y no las borra al editar la nota.
+
 ### Interfaz de sincronización
 - Indicador de estado ("Sincronizado con PC · hace 10 s" / "3 cambios esperando").
 - Pantalla de dispositivos con la última conexión de cada uno y el botón para revocar.
@@ -87,7 +93,7 @@ Límites aceptados: el sistema operativo (Windows y Android) ve las notas descif
 Sin servidor no hay un lugar donde los cambios esperen: dos dispositivos solo se sincronizan cuando están en línea al mismo tiempo.
 
 ## 5. Funcionalidades futuras (todas locales)
-Notas de voz (whisper.cpp), OCR (Tesseract), IA local (Ollama) para clasificar en secciones, extraer tareas y resumir, vista kanban o calendario, tareas recurrentes, fechas en lenguaje natural ("mañana a las 9"), exportar .ics, Markdown, enlaces entre notas y modo oscuro.
+Notas de voz (whisper.cpp), OCR (Tesseract), IA local (Ollama) para clasificar en secciones, extraer tareas y resumir, vista kanban, avisos de recordatorio con notificación del sistema, fechas en lenguaje natural ("mañana a las 9"), exportar .ics, Markdown, enlaces entre notas y modo oscuro.
 
 Descartado por privacidad: integración con Google Calendar, bot de Telegram, IA en la nube, compartir con otras personas.
 
