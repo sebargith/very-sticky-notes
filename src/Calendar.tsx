@@ -1,4 +1,4 @@
-import { useMemo, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { COLOR_NAMES, COLORS, noteTitle, type Color, type DayMark, type Note, type Section } from "./api";
 import {
   addDays,
@@ -26,6 +26,11 @@ interface Props {
   /** Crea una nota para ese día. Sin texto, la abre para escribirla. */
   onCreate: (date: string, text: string) => Promise<boolean>;
   onMove: (id: string, date: string) => void;
+  /** Pega en ese día una copia de la nota. */
+  onCopy: (id: string, date: string) => Promise<void>;
+  /** Nota copiada que espera dónde pegarse. */
+  clip: string | null;
+  onClip: (id: string | null) => void;
   onMark: (date: string, color: Color | null, label: string) => Promise<void>;
   /** Exporta el calendario a un archivo .ics (solo en el PC). Devuelve dónde quedó. */
   onExport?: () => Promise<string | null>;
@@ -40,7 +45,21 @@ const isOverdue = (n: Note, today: string) =>
   !!n.date && !n.repeat && n.date < today && n.checklist.some((i) => !i.done);
 
 /** Calendario mensual: notas por día, días marcados y lo que viene. */
-export function Calendar({ day: selected, onDay: setSelected, notes, sections, marks, onOpenNote, onCreate, onMove, onMark, onExport }: Props) {
+export function Calendar({
+  day: selected,
+  onDay: setSelected,
+  notes,
+  sections,
+  marks,
+  onOpenNote,
+  onCreate,
+  onMove,
+  onCopy,
+  clip,
+  onClip,
+  onMark,
+  onExport,
+}: Props) {
   const today = todayKey();
   const [month, setMonth] = useState(() => {
     const d = dateOf(selected);
@@ -51,6 +70,10 @@ export function Calendar({ day: selected, onDay: setSelected, notes, sections, m
   const [dragOver, setDragOver] = useState<string | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
   const [exported, setExported] = useState<string | null>(null);
+  /** Arrastre con Ctrl (o Alt): copia en vez de mover. */
+  const [dropCopy, setDropCopy] = useState(false);
+  /** Día donde se acaba de pegar, para destacarlo un momento. */
+  const [pasted, setPasted] = useState<string | null>(null);
   /** Hacia dónde se movió el mes, para deslizar la cuadrícula desde ese lado. */
   const [dir, setDir] = useState<"next" | "prev" | "">("");
 
@@ -103,6 +126,38 @@ export function Calendar({ day: selected, onDay: setSelected, notes, sections, m
 
   const goToday = () => pick(today);
 
+  const clipNote = clip ? notes.find((n) => n.id === clip) : undefined;
+
+  const paste = async (key: string, id = clip) => {
+    if (!id) return;
+    await onCopy(id, key);
+    setPasted(key);
+    window.setTimeout(() => setPasted((d) => (d === key ? null : d)), 900);
+  };
+
+  // Ctrl+C sobre una nota del panel la copia; Ctrl+V la pega en el día elegido; Esc suelta la copia.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t?.closest("input, textarea, select, [contenteditable=true]")) return;
+      const mod = e.ctrlKey || e.metaKey;
+      if (mod && e.key.toLowerCase() === "c") {
+        const id = t?.closest<HTMLElement>("[data-note]")?.dataset.note;
+        if (id) {
+          e.preventDefault();
+          onClip(id);
+        }
+      } else if (mod && e.key.toLowerCase() === "v" && clip) {
+        e.preventDefault();
+        void paste(selected);
+      } else if (e.key === "Escape" && clip) {
+        onClip(null);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
   const create = async () => {
     if (busy) return;
     setBusy(true);
@@ -123,12 +178,8 @@ export function Calendar({ day: selected, onDay: setSelected, notes, sections, m
   const noteRow = (n: Note, day?: string, i = 0) => {
     const done = n.checklist.filter((i) => i.done).length;
     return (
-      <button
-        key={n.id + (day ?? "")}
-        className={`cal-note c-${n.color}`}
-        style={{ "--i": i } as CSSProperties}
-        onClick={() => onOpenNote(n.id)}
-      >
+      <div key={n.id + (day ?? "")} className={`cal-row${clip === n.id ? " copied" : ""}`} style={{ "--i": i } as CSSProperties}>
+      <button className={`cal-note c-${n.color}`} data-note={n.id} onClick={() => onOpenNote(n.id)}>
         <span className="t">{day ? dayLabel(day, today) : (n.time ?? "Todo el día")}</span>
         <span className="b">
           <b>{noteTitle(n)}</b>
@@ -142,6 +193,16 @@ export function Calendar({ day: selected, onDay: setSelected, notes, sections, m
         {n.time && <span title="Con aviso">{Icon.bell}</span>}
         {n.repeat && <span title={REPEAT_NAMES[n.repeat]}>{Icon.repeat}</span>}
       </button>
+      <button
+        className="cal-copy"
+        title={clip === n.id ? "Copiada: elige un día y pégala" : "Copiar para pegarla en otro día (Ctrl+C)"}
+        aria-label={`Copiar ${noteTitle(n)}`}
+        aria-pressed={clip === n.id}
+        onClick={() => onClip(clip === n.id ? null : n.id)}
+      >
+        {Icon.copy}
+      </button>
+      </div>
     );
   };
 
@@ -181,7 +242,7 @@ export function Calendar({ day: selected, onDay: setSelected, notes, sections, m
           ))}
         </div>
 
-        <div className={`cal-grid${dir ? ` ${dir}` : ""}`} key={monthKey}>
+        <div className={`cal-grid${dir ? ` ${dir}` : ""}${clip ? " clip" : ""}`} key={monthKey}>
           {days.map((key) => {
             const list = byDay.get(key) ?? [];
             const m = markOf.get(key);
@@ -192,7 +253,8 @@ export function Calendar({ day: selected, onDay: setSelected, notes, sections, m
               key === selected ? "sel" : "",
               key < today ? "past" : "",
               m ? `marked c-${m.color}` : "",
-              dragOver === key ? "drop" : "",
+              dragOver === key ? (dropCopy ? "drop copy" : "drop") : "",
+              pasted === key ? "pasted" : "",
             ].filter(Boolean).join(" ");
             return (
               <div
@@ -215,6 +277,9 @@ export function Calendar({ day: selected, onDay: setSelected, notes, sections, m
                 onDragOver={(e) => {
                   if (!e.dataTransfer.types.includes("text/x-note")) return;
                   e.preventDefault();
+                  const copy = e.ctrlKey || e.altKey;
+                  e.dataTransfer.dropEffect = copy ? "copy" : "move";
+                  setDropCopy(copy);
                   setDragOver(key);
                 }}
                 onDragLeave={() => setDragOver((d) => (d === key ? null : d))}
@@ -223,7 +288,8 @@ export function Calendar({ day: selected, onDay: setSelected, notes, sections, m
                   setDragOver(null);
                   if (id) {
                     e.preventDefault();
-                    onMove(id, key);
+                    if (e.ctrlKey || e.altKey) void paste(key, id);
+                    else onMove(id, key);
                     pick(key);
                   }
                 }}
@@ -236,10 +302,10 @@ export function Calendar({ day: selected, onDay: setSelected, notes, sections, m
                       key={n.id}
                       className={`ev c-${n.color}${dragging === n.id ? " dragging" : ""}`}
                       draggable
-                      title={`${noteTitle(n)} · arrastra para cambiar el día`}
+                      title={`${noteTitle(n)} · arrastra para cambiar el día; con Ctrl, para copiarla`}
                       onDragStart={(e) => {
                         e.dataTransfer.setData("text/x-note", n.id);
-                        e.dataTransfer.effectAllowed = "move";
+                        e.dataTransfer.effectAllowed = "copyMove";
                         setDragging(n.id);
                       }}
                       onDragEnd={() => setDragging(null)}
@@ -254,6 +320,20 @@ export function Calendar({ day: selected, onDay: setSelected, notes, sections, m
                   ))}
                   {list.length > PER_CELL && <span className="more">+{list.length - PER_CELL}</span>}
                 </span>
+                {clip && (
+                  <button
+                    className="cal-paste"
+                    title="Pegar aquí la nota copiada"
+                    aria-label={`Pegar en ${longDay(key)}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void paste(key);
+                    }}
+                    onDoubleClick={(e) => e.stopPropagation()}
+                  >
+                    {Icon.paste}
+                  </button>
+                )}
                 {list.length > 0 && (
                   <span className="dots" aria-hidden>
                     {list.slice(0, 4).map((n) => (
@@ -310,6 +390,23 @@ export function Calendar({ day: selected, onDay: setSelected, notes, sections, m
             </button>
           )}
         </div>
+
+        {clip && (
+          <div className="cal-clip" role="status" title="Ctrl+V pega en el día elegido · Esc suelta la copia">
+            {Icon.copy}
+            <span className="what">
+              <small>Copiada para pegar</small>
+              <b>{clipNote ? noteTitle(clipNote) : "Nota"}</b>
+            </span>
+            <button className="x" onClick={() => onClip(null)} title="Soltar la copia" aria-label="Soltar la copia">
+              {Icon.close}
+            </button>
+            <button className="paste" onClick={() => void paste(selected)} title={`Pegar en ${longDay(selected)}`}>
+              {Icon.paste}
+              Pegar en este día
+            </button>
+          </div>
+        )}
 
         <div className="cal-list" key={`list-${selected}`}>
           {selectedNotes.length === 0 && <p className="none">Nada para este día.</p>}

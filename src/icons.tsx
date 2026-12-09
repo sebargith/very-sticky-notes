@@ -128,6 +128,27 @@ export const Icon = {
       />,
       dir,
     ),
+  /** Copiar: una nota encima de otra, corrida. */
+  copy: svg(
+    "copy",
+    <>
+      <path className="back" d="M3.5 10.5h-.25a.75.75 0 01-.75-.75v-7a.75.75 0 01.75-.75h7a.75.75 0 01.75.75v.25" />
+      <g className="front">
+        <rect x="5.25" y="5.25" width="8.25" height="8.25" rx="1" {...tone} />
+        <rect x="5.25" y="5.25" width="8.25" height="8.25" rx="1" />
+      </g>
+    </>,
+  ),
+  /** Pegar: sujetapapeles con una nota. */
+  paste: svg(
+    "paste",
+    <>
+      <path d="M5.5 3H4.25a1 1 0 00-1 1v9a1 1 0 001 1h7.5a1 1 0 001-1V4a1 1 0 00-1-1H10.5" />
+      <rect x="5.5" y="1.75" width="5" height="2.5" rx=".75" {...tone} />
+      <rect x="5.5" y="1.75" width="5" height="2.5" rx=".75" />
+      <path className="arrow" d="M8 6.75v4.5M6 9.25l2 2 2-2" />
+    </>,
+  ),
   close: svg("close", <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />),
   check: svg("check", <path d="M3.25 8.5l3 3 6.5-7" strokeWidth={1.8} />),
   /** Menú de tres líneas que se convierte en una equis al abrir. */

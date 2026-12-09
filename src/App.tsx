@@ -8,6 +8,7 @@ import { upcomingReminders } from "./reminders";
 import { invoke } from "@tauri-apps/api/core";
 import { Icon } from "./icons";
 import { useIndicator } from "./motion";
+import { copyForDay } from "./noteCopy";
 import { NoteEditor } from "./NoteEditor";
 import { RecentNotes } from "./RecentNotes";
 import { Sidebar, type SecFilter } from "./Sidebar";
@@ -184,6 +185,22 @@ export default function App() {
     try {
       const saved = await api.saveNote({ ...n, date });
       setNotes((ns) => sortNotes(ns.map((x) => (x.id === id ? saved : x))));
+      notifyChanged("main");
+    } catch (e) {
+      onError(e);
+    }
+  };
+
+  /** Nota copiada en el calendario, para pegarla en otros días. Solo vive en la app: no pasa por el portapapeles del sistema. */
+  const [calClip, setCalClip] = useState<string | null>(null);
+
+  const copyNote = async (id: string, date: string) => {
+    const n = notes.find((x) => x.id === id);
+    if (!n) return;
+    try {
+      const created = await api.createNote(n.sectionId, n.color);
+      const saved = await api.saveNote({ ...created, ...copyForDay(n, date) });
+      setNotes((ns) => sortNotes([saved, ...ns.filter((x) => x.id !== saved.id)]));
       notifyChanged("main");
     } catch (e) {
       onError(e);
@@ -386,6 +403,9 @@ export default function App() {
             onOpenNote={openNote}
             onCreate={createOn}
             onMove={(id, date) => void moveNote(id, date)}
+            onCopy={copyNote}
+            clip={notes.some((n) => n.id === calClip) ? calClip : null}
+            onClip={setCalClip}
             onMark={markDay}
             onExport={isAndroid ? undefined : exportCalendar}
           />
