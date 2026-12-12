@@ -29,6 +29,7 @@ Límites aceptados: el sistema operativo (Windows y Android) ve las notas descif
   - **Se oculta en pantalla completa:** `SHQueryUserNotificationState` y, como respaldo, comparar el rectángulo de la ventana activa (`GetForegroundWindow`) con el monitor. Con varios monitores, solo se oculta si la pantalla completa está en el monitor de la pestaña. Vuelve a aparecer al salir.
 - **Atajo global** (por ejemplo `Ctrl+Shift+Space`) para captura rápida o para desplegar la pestaña.
 - Ícono en la bandeja del sistema, inicio automático con Windows y buscador `Ctrl+K`.
+- **Inicio con Windows:** la versión instalada se activa sola la primera vez y se puede quitar desde la bandeja («Iniciar con Windows»); si se quita, no vuelve a activarse. Al iniciar con la sesión arranca discreta: solo la bandeja y la pestaña del borde, sin abrir la ventana. Una sola instancia: abrirla de nuevo muestra la ventana que ya está corriendo.
 - Plugins de Tauri útiles: `global-shortcut`, `autostart`, `positioner`, `window-state`. Llamadas a Win32 con el crate `windows`.
 
 ### Android

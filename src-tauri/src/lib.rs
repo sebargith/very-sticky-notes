@@ -117,7 +117,20 @@ fn export_calendar(app: tauri::AppHandle, content: String) -> std::result::Resul
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(mobile)]
     let builder = tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init());
+
+    // Una sola instancia: abrir la app de nuevo (o desde el menú Inicio mientras está en la
+    // bandeja) muestra la ventana que ya existe en vez de lanzar otra que choque con la primera.
+    #[cfg(desktop)]
+    let builder = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| edge::open_main(app)))
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            Some(vec![desktop::AUTOSTART_ARG]),
+        ))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init());
 
@@ -150,7 +163,7 @@ pub fn run() {
 
         #[cfg(desktop)]
         {
-            desktop::setup(app.handle())?;
+            desktop::setup(app.handle(), &dir)?;
             update::serve(app.handle());
         }
         Ok(())
