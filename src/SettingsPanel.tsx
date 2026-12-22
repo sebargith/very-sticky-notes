@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Icon } from "./icons";
 import type { Settings, SettingsControl } from "./settings";
 import { isAndroid } from "./UpdateBanner";
+import type { WeatherControl } from "./useWeather";
 import { WeatherPlace } from "./WeatherSettings";
 
 function Row({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
@@ -38,7 +39,7 @@ function Choice<T extends string>({ label, value, options, onChange }: { label: 
 }
 
 /** Ajustes: el mismo contenido en la ventana grande y dentro de la pestaña del borde. */
-export function SettingsPanel({ control }: { control: SettingsControl }) {
+export function SettingsPanel({ control, weather }: { control: SettingsControl; weather: WeatherControl }) {
   const { settings: s, autostart, error, update, setAutostart } = control;
   const [version, setVersion] = useState("");
   useEffect(() => {
@@ -134,7 +135,7 @@ export function SettingsPanel({ control }: { control: SettingsControl }) {
         <Row title="Mostrar el clima" hint={isAndroid ? "En el calendario. Usa internet" : "En la pestaña y el calendario. Usa internet"}>
           {flag("weather", "Mostrar el clima")}
         </Row>
-        {s.weather && <WeatherPlace place={s.weatherPlace} onPick={(weatherPlace) => update({ weatherPlace })} />}
+        {s.weather && <WeatherPlace control={weather} place={s.weatherPlace} onPick={(weatherPlace) => update({ weatherPlace })} />}
       </section>
 
       <section>

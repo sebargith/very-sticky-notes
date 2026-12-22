@@ -44,7 +44,7 @@ export default function App() {
   /** En pantallas estrechas (celular) la barra lateral es un panel que se abre con ☰. */
   const [drawer, setDrawer] = useState(false);
   const settings = useSettings();
-  const weather = useWeather(settings.settings, settings.ready);
+  const weatherControl = useWeather(settings.settings, settings.ready);
   const [showSettings, setShowSettings] = useState(false);
   const settingsRef = useRef<HTMLDialogElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -422,7 +422,7 @@ export default function App() {
                 {Icon.close}
               </button>
             </header>
-            <SettingsPanel control={settings} />
+            <SettingsPanel control={settings} weather={weatherControl} />
           </div>
         )}
       </dialog>
@@ -448,7 +448,7 @@ export default function App() {
             notes={bySection.filter((n) => inSection(n, secFilter))}
             sections={sections}
             marks={marks}
-            weather={weather}
+            weather={weatherControl.weather}
             onOpenNote={openNote}
             onCreate={createOn}
             onMove={(id, date) => void moveNote(id, date)}

@@ -2435,6 +2435,12 @@ html.edge body {
   vertical-align: bottom;
 }
 
+.edge-root button.sky {
+  padding: 0;
+  font-size: inherit;
+  color: var(--frame-ink);
+}
+
 .edge-root .edate .sky b {
   font: 600 12px var(--f-ui);
   color: var(--frame-ink);
@@ -2845,6 +2851,21 @@ html.edge body {
 
 .set-place .cur b {
   font-weight: 600;
+}
+
+.set-place .st {
+  flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 5px;
+  font-size: 12.5px;
+  color: var(--ink2);
+}
+
+.set-place .st .ico {
+  width: 15px;
+  height: 15px;
 }
 
 .set-place input {

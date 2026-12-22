@@ -1,11 +1,21 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useState } from "react";
-import { Icon } from "./icons";
+import { Icon, SkyIcon } from "./icons";
 import type { Settings } from "./settings";
+import type { WeatherControl } from "./useWeather";
 import { searchPlaces, type Found } from "./weather";
 
 /** Elegir la ciudad del clima. Solo se busca al pedirlo, no con cada letra. */
-export function WeatherPlace({ place, onPick }: { place: Settings["weatherPlace"]; onPick: (p: Settings["weatherPlace"]) => void }) {
+export function WeatherPlace({
+  control,
+  place,
+  onPick,
+}: {
+  control: WeatherControl;
+  place: Settings["weatherPlace"];
+  onPick: (p: Settings["weatherPlace"]) => void;
+}) {
+  const { weather, status, retry } = control;
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -39,6 +49,23 @@ export function WeatherPlace({ place, onPick }: { place: Settings["weatherPlace"
       {place && !editing ? (
         <div className="cur">
           <b>{place.name}</b>
+          <span className="st" role="status">
+            {status === "ok" && weather && (
+              <>
+                {SkyIcon[weather.now.sky]}
+                {weather.now.temp}° · {weather.now.text}
+              </>
+            )}
+            {status === "loading" && "Consultando…"}
+            {status === "failed" && (
+              <>
+                No se pudo consultar.{" "}
+                <button className="lnk" onClick={retry}>
+                  Reintentar
+                </button>
+              </>
+            )}
+          </span>
           <button className="lnk" onClick={() => setEditing(true)}>
             Cambiar
           </button>
@@ -50,7 +77,7 @@ export function WeatherPlace({ place, onPick }: { place: Settings["weatherPlace"
             void search();
           }}
         >
-          <input autoFocus value={text} maxLength={80} placeholder="Tu ciudad" aria-label="Ciudad" onChange={(e) => setText(e.target.value)} />
+          <input autoFocus value={text} maxLength={80} placeholder="Escribe tu ciudad" aria-label="Ciudad" onChange={(e) => setText(e.target.value)} />
           <button type="submit" disabled={busy || text.trim().length < 2}>
             {Icon.search}
             {busy ? "Buscando…" : "Buscar"}

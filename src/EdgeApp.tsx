@@ -35,7 +35,8 @@ export function EdgeApp() {
   const [sections, setSections] = useState<Section[]>([]);
   const control = useSettings();
   const { settings } = control;
-  const weather = useWeather(settings, control.ready);
+  const weatherControl = useWeather(settings, control.ready);
+  const { weather } = weatherControl;
   const settingsNow = useRef(settings);
   settingsNow.current = settings;
   const [showSettings, setShowSettings] = useState(false);
@@ -411,7 +412,19 @@ export function EdgeApp() {
                         {age === "stale" && ` a las ${weatherAt}`}
                       </span>
                     )}
-                    {todayCount === 0 ? (weather ? "Nada para hoy" : "Nada pendiente para hoy") : `${todayCount} para hoy`}
+                    {(weatherControl.status === "no-place" || weatherControl.status === "failed") && (
+                      <button
+                        className="sky"
+                        onClick={() => {
+                          setEditingId(null);
+                          setShowSettings(true);
+                        }}
+                      >
+                        {SkyIcon.cloud}
+                        {weatherControl.status === "failed" ? "Clima sin conexión" : "Elige tu ciudad"}
+                      </button>
+                    )}
+                    {todayCount === 0 ? (weatherControl.status !== "off" ? "Nada para hoy" : "Nada pendiente para hoy") : `${todayCount} para hoy`}
                   </small>
                 </span>
               ) : (
@@ -497,7 +510,7 @@ export function EdgeApp() {
                       Ajustes
                     </button>
                   </div>
-                  <SettingsPanel control={control} />
+                  <SettingsPanel control={control} weather={weatherControl} />
                 </div>
               ) : editing ? (
                 <EdgeEditor
