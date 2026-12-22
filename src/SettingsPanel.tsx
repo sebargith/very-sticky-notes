@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Icon } from "./icons";
 import type { Settings, SettingsControl } from "./settings";
 import { isAndroid } from "./UpdateBanner";
+import { WeatherPlace } from "./WeatherSettings";
 
 function Row({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
   return (
@@ -126,6 +127,14 @@ export function SettingsPanel({ control }: { control: SettingsControl }) {
             onChange={(theme) => update({ theme })}
           />
         </Row>
+      </section>
+
+      <section>
+        <h4>Clima</h4>
+        <Row title="Mostrar el clima" hint={isAndroid ? "En el calendario. Usa internet" : "En la pestaña y el calendario. Usa internet"}>
+          {flag("weather", "Mostrar el clima")}
+        </Row>
+        {s.weather && <WeatherPlace place={s.weatherPlace} onPick={(weatherPlace) => update({ weatherPlace })} />}
       </section>
 
       <section>

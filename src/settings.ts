@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { onEvent } from "./sync";
+import type { Place } from "./weather";
 
 /** Ajustes de este dispositivo (los guarda el núcleo en un archivo aparte; no se sincronizan). */
 export interface Settings {
@@ -14,6 +15,9 @@ export interface Settings {
   hideFullscreen: boolean;
   reminders: boolean;
   shortcut: boolean;
+  /** Clima: lo único de la app que consulta un servicio de internet. */
+  weather: boolean;
+  weatherPlace: Place | null;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -27,6 +31,8 @@ export const DEFAULT_SETTINGS: Settings = {
   hideFullscreen: true,
   reminders: true,
   shortcut: true,
+  weather: false,
+  weatherPlace: null,
 };
 
 interface View {

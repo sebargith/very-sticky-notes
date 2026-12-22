@@ -13,7 +13,8 @@ import {
   todayKey,
   WEEKDAYS,
 } from "./dates";
-import { Icon } from "./icons";
+import { Icon, SkyIcon } from "./icons";
+import { daySummary, type Weather } from "./weather";
 
 interface Props {
   /** Día elegido; vive en la app para no perderlo al ir a una nota y volver. */
@@ -22,6 +23,7 @@ interface Props {
   notes: Note[];
   sections: Section[];
   marks: DayMark[];
+  weather: Weather | null;
   onOpenNote: (id: string) => void;
   /** Crea una nota para ese día. Sin texto, la abre para escribirla. */
   onCreate: (date: string, text: string) => Promise<boolean>;
@@ -51,6 +53,7 @@ export function Calendar({
   notes,
   sections,
   marks,
+  weather,
   onOpenNote,
   onCreate,
   onMove,
@@ -94,6 +97,7 @@ export function Calendar({
     [dated, today],
   );
   const overdue = useMemo(() => dated.filter((n) => isOverdue(n, today)), [dated, today]);
+  const forecast = selected >= today ? weather?.days[selected] : undefined;
   const mark = markOf.get(selected);
   const [label, setLabel] = useState(mark?.label ?? "");
   const labelKey = `${selected}|${mark?.label ?? ""}`;
@@ -246,6 +250,7 @@ export function Calendar({
           {days.map((key) => {
             const list = byDay.get(key) ?? [];
             const m = markOf.get(key);
+            const w = key >= today ? weather?.days[key] : undefined;
             const cls = [
               "cal-day",
               key.startsWith(monthKey) ? "" : "out",
@@ -295,6 +300,12 @@ export function Calendar({
                 }}
               >
                 <span className="n">{Number(key.slice(8))}</span>
+                {w && (
+                  <span className="wx" title={daySummary(w)}>
+                    {SkyIcon[w.sky]}
+                    {w.max}°
+                  </span>
+                )}
                 {m?.label && <span className="lbl">{m.label}</span>}
                 <span className="evs">
                   {list.slice(0, PER_CELL).map((n) => (
@@ -351,6 +362,12 @@ export function Calendar({
         <div className="cal-dayhead" key={`head-${selected}`}>
           <h3>{longDay(selected)}</h3>
           <small>{dayLabel(selected, today)}</small>
+          {forecast && (
+            <p className="wx-day">
+              {SkyIcon[forecast.sky]}
+              {daySummary(forecast)}
+            </p>
+          )}
         </div>
 
         <div className="cal-mark">

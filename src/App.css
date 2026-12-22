@@ -1708,6 +1708,36 @@ html.edge body {
   color: var(--on-accent);
 }
 
+.cal-day .wx {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink2);
+}
+
+.cal-day .wx .ico {
+  width: 14px;
+  height: 14px;
+}
+
+.wx-day {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0 0;
+  font-size: 13px;
+}
+
+.wx-day .ico {
+  width: 17px;
+  height: 17px;
+}
+
 .cal-day .lbl {
   font: 700 10px var(--f-ui);
   text-transform: uppercase;
@@ -2004,6 +2034,7 @@ html.edge body {
   }
 
   .cal-day .evs,
+  .cal-day .wx,
   .cal-day .lbl {
     display: none;
   }
@@ -2390,6 +2421,31 @@ html.edge body {
   color: var(--frame-ink2);
 }
 
+.edge-root .edate small {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.edge-root .sky {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-right: 8px;
+  vertical-align: bottom;
+}
+
+.edge-root .edate .sky b {
+  font: 600 12px var(--f-ui);
+  color: var(--frame-ink);
+}
+
+.edge-root .sky .ico {
+  width: 14px;
+  height: 14px;
+  color: var(--accent);
+}
+
 .edge-root .esearch {
   flex: 1;
   min-width: 0;
@@ -2771,6 +2827,107 @@ html.edge body {
 .switch:disabled {
   opacity: 0.45;
   cursor: default;
+}
+
+.set-place {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 0;
+}
+
+.set-place .cur,
+.set-place form {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.set-place .cur b {
+  font-weight: 600;
+}
+
+.set-place input {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--edge);
+  border-radius: var(--r);
+  background: var(--card);
+  color: var(--ink);
+}
+
+.set-place form button[type="submit"] {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: var(--r);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+
+.set-place form button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.set-place form .ico {
+  width: 14px;
+  height: 14px;
+}
+
+.set-place .lnk {
+  padding: 0;
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.set-place ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--edge);
+  border-radius: var(--r);
+  overflow: hidden;
+}
+
+.set-place li + li {
+  border-top: 1px solid var(--edge);
+}
+
+.set-place li button {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+  padding: 8px 10px;
+  background: var(--card);
+  text-align: left;
+}
+
+.set-place li button:hover {
+  background: color-mix(in srgb, var(--accent) 14%, var(--card));
+}
+
+.set-place li b {
+  font-weight: 600;
+}
+
+.set-place small,
+.set-place .none {
+  margin: 0;
+  font-size: 12px;
+  color: var(--ink2);
+}
+
+.set-place p.set-error {
+  margin: 0;
 }
 
 .set-error {

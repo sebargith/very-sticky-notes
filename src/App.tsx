@@ -12,6 +12,7 @@ import { copyForDay } from "./noteCopy";
 import { NoteEditor } from "./NoteEditor";
 import { RecentNotes } from "./RecentNotes";
 import { useSettings } from "./settings";
+import { useWeather } from "./useWeather";
 import { SettingsPanel } from "./SettingsPanel";
 import { Sidebar, type SecFilter } from "./Sidebar";
 import { Trash } from "./Trash";
@@ -43,6 +44,7 @@ export default function App() {
   /** En pantallas estrechas (celular) la barra lateral es un panel que se abre con ☰. */
   const [drawer, setDrawer] = useState(false);
   const settings = useSettings();
+  const weather = useWeather(settings.settings, settings.ready);
   const [showSettings, setShowSettings] = useState(false);
   const settingsRef = useRef<HTMLDialogElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -446,6 +448,7 @@ export default function App() {
             notes={bySection.filter((n) => inSection(n, secFilter))}
             sections={sections}
             marks={marks}
+            weather={weather}
             onOpenNote={openNote}
             onCreate={createOn}
             onMove={(id, date) => void moveNote(id, date)}

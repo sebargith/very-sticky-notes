@@ -6,11 +6,13 @@ import { CompactNoteGrid } from "./CompactNoteGrid";
 import { noteInCompactTab, notesForCompactTab, pendingToday } from "./compactNotes";
 import { EdgeEditor } from "./EdgeEditor";
 import { shouldCollapse } from "./edgeInteraction";
-import { Icon } from "./icons";
+import { Icon, SkyIcon } from "./icons";
 import { afterExit, EXIT_MS, useIndicator, useScrollStrip } from "./motion";
 import { useSettings } from "./settings";
 import { SettingsPanel } from "./SettingsPanel";
 import { notifyChanged, onChanged, onEvent } from "./sync";
+import { useWeather } from "./useWeather";
+import { daySummary, freshness } from "./weather";
 
 const OPEN_DELAY_MS = 150;
 const ACTIVITY_INTERVAL_MS = 100;
@@ -33,6 +35,7 @@ export function EdgeApp() {
   const [sections, setSections] = useState<Section[]>([]);
   const control = useSettings();
   const { settings } = control;
+  const weather = useWeather(settings, control.ready);
   const settingsNow = useRef(settings);
   settingsNow.current = settings;
   const [showSettings, setShowSettings] = useState(false);
@@ -351,6 +354,10 @@ export function EdgeApp() {
     return () => window.removeEventListener("keydown", onKey);
   });
 
+  const age = weather ? freshness(weather, Date.now()) : "expired";
+  const weatherAt = weather ? new Date(weather.at).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }) : "";
+  const weatherToday = weather?.days[today];
+
   const countOf = (key: string) => notes.filter((n) => noteInCompactTab(n, key)).length;
 
   return (
@@ -389,7 +396,23 @@ export function EdgeApp() {
               {query === null ? (
                 <span className="edate">
                   <b>{longDay(today)}</b>
-                  <small>{todayCount === 0 ? "Nada pendiente para hoy" : `${todayCount} para hoy`}</small>
+                  <small>
+                    {weather && age !== "expired" && (
+                      <span
+                        className="sky"
+                        title={[
+                          `${settings.weatherPlace?.name}: ahora ${weather.now.text.toLowerCase()}, ${weather.now.temp}°`,
+                          weatherToday && `Hoy: ${daySummary(weatherToday)}`,
+                          `Actualizado a las ${weatherAt}`,
+                        ].filter(Boolean).join("\n")}
+                      >
+                        {SkyIcon[weather.now.sky]}
+                        <b>{weather.now.temp}°</b>
+                        {age === "stale" && ` a las ${weatherAt}`}
+                      </span>
+                    )}
+                    {todayCount === 0 ? (weather ? "Nada para hoy" : "Nada pendiente para hoy") : `${todayCount} para hoy`}
+                  </small>
                 </span>
               ) : (
                 <label className="esearch">

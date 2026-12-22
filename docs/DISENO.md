@@ -9,6 +9,7 @@ App de notas adhesivas, recordatorios y planes, organizada por **secciones / tem
 ## 2. Principios (no negociables)
 
 - **Privacidad:** nadie más que el usuario puede acceder a las notas. Nada de servicios de Google ni de Microsoft (ni Firebase, ni Supabase cloud, ni OneDrive, ni APIs de calendario). Sin telemetría ni analítica.
+- **Única excepción de red, opcional:** el clima, apagado de fábrica. Consulta Open-Meteo (sin cuenta ni clave) con una ciudad elegida a mano y coordenadas redondeadas a ~1 km; nunca usa la ubicación del dispositivo ni envía nada de las notas.
 - **Tampoco los agentes de IA** que desarrollan la app pueden leer el contenido del usuario: no abren la base real, no capturan la app de uso real y prueban con datos inventados en una base de desarrollo separada.
 - **Sin servidor:** no hay backend propio ni de terceros que guarde datos. Sincronización P2P directa entre dispositivos.
 - **Local-first:** cada dispositivo tiene todos los datos y funciona 100% sin conexión.
@@ -32,6 +33,7 @@ Límites aceptados: el sistema operativo (Windows y Android) ve las notas descif
 - Ícono en la bandeja del sistema, inicio automático con Windows y buscador `Ctrl+K`.
 - **Inicio con Windows:** la versión instalada se activa sola la primera vez y se puede quitar desde la bandeja («Iniciar con Windows») o desde Ajustes; si se quita, no vuelve a activarse. Al iniciar con la sesión arranca discreta: solo la bandeja y la pestaña del borde, sin abrir la ventana. Una sola instancia: abrirla de nuevo muestra la ventana que ya está corriendo.
 - **Ajustes** (engranaje, `Ctrl+,` o bandeja): inicio con Windows, abrir siempre minimizada, posición, tamaño, forma de desplegar, vista inicial y número de la pestaña, ocultar en pantalla completa, tema claro, oscuro o del sistema, avisos y atajo global. Son de cada dispositivo: se guardan en `ajustes.json`, no se sincronizan y no contienen notas. En Android solo aparecen tema y avisos.
+- **Clima** (si se activa en Ajustes): temperatura actual junto a la fecha en la pestaña y, en el calendario, el pronóstico de 7 días. Una consulta por hora entre las dos ventanas; sin internet muestra el último dato con su hora y, pasadas 24 h, lo oculta de la pestaña.
 - Plugins de Tauri útiles: `global-shortcut`, `autostart`, `positioner`, `window-state`. Llamadas a Win32 con el crate `windows`.
 
 ### Android

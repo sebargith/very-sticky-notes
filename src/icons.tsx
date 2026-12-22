@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import type { Sky } from "./weather";
 
 /**
  * Íconos propios de la app: trazo de 1,5 en una cuadrícula de 16, puntas redondeadas y un
@@ -26,6 +27,61 @@ const NOTE = "M3 2.5h10v7.25L9.75 13.5H3z";
 const PIN_BODY = "M6.25 2.75h3.5v3.5l1.75 2.5h-7l1.75-2.5z";
 const BELL = "M4.25 11V7.5a3.75 3.75 0 017.5 0V11l1.25 1.5H3z";
 const TRASH_BODY = "M3.75 4.75l.7 8a1 1 0 001 .9h5.1a1 1 0 001-.9l.7-8";
+
+const CLOUD = "M4.75 11.5a2.5 2.5 0 01-.3-4.98 3.6 3.6 0 016.95-.62 2.8 2.8 0 01-.15 5.6z";
+
+/** Nube subida un poco, con lo que cae debajo. */
+const falling = (name: string, drops: ReactNode) =>
+  svg(
+    name,
+    <>
+      <g transform="translate(0 -1.75)">
+        <path d={CLOUD} {...tone} />
+        <path d={CLOUD} />
+      </g>
+      {drops}
+    </>,
+  );
+
+/** Estado del cielo. */
+export const SkyIcon: Record<Sky, ReactNode> = {
+  sun: svg(
+    "sun",
+    <>
+      <circle cx="8" cy="8" r="2.9" {...tone} />
+      <circle cx="8" cy="8" r="2.9" />
+      <path d="M8 1.75v1.1M8 13.15v1.1M1.75 8h1.1M13.15 8h1.1M3.6 3.6l.75.75M11.65 11.65l.75.75M3.6 12.4l.75-.75M11.65 4.35l.75-.75" />
+    </>,
+  ),
+  moon: svg(
+    "moon",
+    <>
+      <path d="M13 9.6A5.4 5.4 0 016.4 3a5.4 5.4 0 106.6 6.6z" {...tone} />
+      <path d="M13 9.6A5.4 5.4 0 016.4 3a5.4 5.4 0 106.6 6.6z" />
+    </>,
+  ),
+  partly: svg(
+    "partly",
+    <>
+      <path d="M8.6 4.4a2.6 2.6 0 014.5 2.3M10.9 1.5v.9M14.6 3.1l-.65.6M15 6.6h-.6M7.2 3l.65.6" />
+      <g transform="translate(-1.25 2)">
+        <path d={CLOUD} {...tone} />
+        <path d={CLOUD} />
+      </g>
+    </>,
+  ),
+  cloud: svg(
+    "cloud",
+    <>
+      <path d={CLOUD} {...tone} />
+      <path d={CLOUD} />
+    </>,
+  ),
+  fog: falling("fog", <path d="M3.5 12h9M5.25 14.25h5.5" />),
+  rain: falling("rain", <path d="M5.5 11.75l-.75 2M8.4 11.75l-.75 2M11.3 11.75l-.75 2" />),
+  snow: falling("snow", <path d="M5 12.25v.01M8 13.75v.01M11 12.25v.01" strokeWidth={2} />),
+  storm: falling("storm", <path d="M8.75 9.75l-1.75 2.5h2.25l-1.5 2.25" />),
+};
 
 export const Icon = {
   /** Nota adhesiva con la esquina doblada (marca de la app). */

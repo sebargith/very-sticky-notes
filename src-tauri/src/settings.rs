@@ -64,6 +64,14 @@ pub enum EdgeBadge {
     None,
 }
 
+/// Ciudad elegida a mano para el clima, con coordenadas aproximadas.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Place {
+    pub name: String,
+    pub lat: f64,
+    pub lon: f64,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
@@ -79,6 +87,9 @@ pub struct Settings {
     pub reminders: bool,
     /// Atajo global de captura rápida (Ctrl+Shift+Espacio).
     pub shortcut: bool,
+    /// Apagado de fábrica: es lo único que consulta un servicio de internet.
+    pub weather: bool,
+    pub weather_place: Option<Place>,
 }
 
 impl Default for Settings {
@@ -94,6 +105,8 @@ impl Default for Settings {
             hide_fullscreen: true,
             reminders: true,
             shortcut: true,
+            weather: false,
+            weather_place: None,
         }
     }
 }
@@ -182,7 +195,7 @@ mod tests {
     #[test]
     fn guarda_y_recupera() {
         let dir = temp_dir("guarda");
-        let next = Settings { theme: Theme::Dark, edge_position: EdgePosition::Left, reminders: false, ..Default::default() };
+        let next = Settings { theme: Theme::Dark, edge_position: EdgePosition::Left, reminders: false, weather: true, weather_place: Some(Place { name: "Ciudad".into(), lat: 1.25, lon: -2.5 }), ..Default::default() };
         SettingsState::load(&dir).save(next.clone()).unwrap();
         assert_eq!(SettingsState::load(&dir).get(), next);
         std::fs::remove_dir_all(dir).unwrap();
