@@ -1,17 +1,22 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, sortNotes, type Note, type Section } from "./api";
-import { todayKey } from "./dates";
+import { api, matchesQuery, noteTitle, sortNotes, type Note, type Section } from "./api";
+import { longDay, todayKey } from "./dates";
 import { CompactNoteGrid } from "./CompactNoteGrid";
-import { noteInCompactTab, notesForCompactTab } from "./compactNotes";
+import { noteInCompactTab, notesForCompactTab, pendingToday } from "./compactNotes";
 import { EdgeEditor } from "./EdgeEditor";
 import { shouldCollapse } from "./edgeInteraction";
 import { Icon } from "./icons";
 import { afterExit, EXIT_MS, useIndicator, useScrollStrip } from "./motion";
+import { useSettings } from "./settings";
+import { SettingsPanel } from "./SettingsPanel";
 import { notifyChanged, onChanged, onEvent } from "./sync";
 
 const OPEN_DELAY_MS = 150;
 const ACTIVITY_INTERVAL_MS = 100;
+const UNDO_MS = 6000;
+/** Tras mover o agrandar el panel desde los ajustes, tiempo para que el mouse lo alcance. */
+const MOVED_GRACE_MS = 3000;
 
 interface EdgeActivity {
   pointerNear: boolean;
@@ -26,6 +31,15 @@ export function EdgeApp() {
   const [tab, setTab] = useState<string>("recent");
   const [notes, setNotes] = useState<Note[]>([]);
   const [sections, setSections] = useState<Section[]>([]);
+  const control = useSettings();
+  const { settings } = control;
+  const settingsNow = useRef(settings);
+  settingsNow.current = settings;
+  const [showSettings, setShowSettings] = useState(false);
+  /** Texto buscado; `null` si la búsqueda está cerrada. */
+  const [query, setQuery] = useState<string | null>(null);
+  const [trashed, setTrashed] = useState<Note | null>(null);
+  const [today, setToday] = useState(todayKey);
   const [text, setText] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [focusNew, setFocusNew] = useState<string | null>(null);
@@ -54,23 +68,31 @@ export function EdgeApp() {
     }
   }, []);
 
+  /** Vista con la que se abre, según los ajustes. */
+  const resetView = useCallback(() => {
+    const start = settingsNow.current.edgeStart;
+    if (start !== "last") setTab(start);
+    setEditingId(null);
+    setFocusNew(null);
+    setShowSettings(false);
+    setQuery(null);
+    setBack(false);
+  }, []);
+
   const expand = useCallback(async () => {
     if (state.current.expanded) return;
     state.current.expanded = true;
     closeGen.current++;
     setClosing(false);
-    setBack(false);
     // Cada apertura empieza en la lista, nunca en el editor anterior.
-    setTab("recent");
-    setEditingId(null);
-    setFocusNew(null);
+    resetView();
     lastNearAt.current = performance.now();
     lastInputAt.current = -Infinity;
     await invoke("edge_set_expanded", { expanded: true }).catch(() => {});
     if (!state.current.expanded) return;
     setExpanded(true);
     void load();
-  }, [load]);
+  }, [load, resetView]);
 
   const collapse = useCallback(async () => {
     if (!state.current.expanded) return;
@@ -101,10 +123,7 @@ export function EdgeApp() {
       state.current.expanded = true; // Rust ya la desplegó.
       closeGen.current++;
       setClosing(false);
-      setBack(false);
-      setTab("recent");
-      setEditingId(null);
-      setFocusNew(null);
+      resetView();
       lastNearAt.current = performance.now();
       lastInputAt.current = performance.now();
       setExpanded(true);
@@ -123,7 +142,23 @@ export function EdgeApp() {
       offCapture();
       window.removeEventListener("blur", onBlur);
     };
-  }, [load, collapse]);
+  }, [load, collapse, resetView]);
+
+  // El día cambia aunque la app lleve días abierta.
+  useEffect(() => {
+    const t = window.setInterval(() => setToday(todayKey()), 60 * 1000);
+    return () => window.clearInterval(t);
+  }, []);
+
+  useEffect(() => {
+    lastNearAt.current = performance.now() + MOVED_GRACE_MS;
+  }, [settings.edgePosition, settings.edgeSize]);
+
+  useEffect(() => {
+    if (!trashed) return;
+    const t = window.setTimeout(() => setTrashed(null), UNDO_MS);
+    return () => window.clearTimeout(t);
+  }, [trashed]);
 
   useEffect(() => {
     if (!expanded) return;
@@ -149,7 +184,7 @@ export function EdgeApp() {
       }
       if (cancelled || !state.current.expanded) return;
       const now = performance.now();
-      if (activity.pointerNear) lastNearAt.current = now;
+      if (activity.pointerNear) lastNearAt.current = Math.max(lastNearAt.current, now);
       const active = document.activeElement;
       const editableFocused = !!active && !!panelRef.current?.contains(active) &&
         (active.matches("input, textarea, select") || (active instanceof HTMLElement && active.isContentEditable));
@@ -176,7 +211,7 @@ export function EdgeApp() {
     pointerInside.current = true;
     lastNearAt.current = performance.now();
     window.clearTimeout(timers.current.open);
-    if (!state.current.expanded) timers.current.open = window.setTimeout(() => void expand(), OPEN_DELAY_MS);
+    if (!state.current.expanded && settingsNow.current.edgeOpen === "hover") timers.current.open = window.setTimeout(() => void expand(), OPEN_DELAY_MS);
   };
 
   const onLeave = () => {
@@ -195,11 +230,14 @@ export function EdgeApp() {
     { key: "all", label: "Todas" },
   ];
 
-  const list = notesForCompactTab(notes, tab);
+  const searching = query !== null && query.trim() !== "";
+  const list = searching ? notes.filter((n) => matchesQuery(n, query.trim())) : notesForCompactTab(notes, tab, today);
   const current = tabs.find((t) => t.key === tab) ?? tabs[0];
   const pinnedCount = notes.filter((n) => n.pinned).length;
-  useIndicator(idxRef, `${expanded}|${current.key}|${tabs.length}`);
-  const strip = useScrollStrip(idxRef, `${expanded}|${current.key}`);
+  const todayCount = pendingToday(notes, today).length;
+  const badge = settings.edgeBadge === "none" ? null : settings.edgeBadge === "today" ? todayCount : pinnedCount;
+  useIndicator(idxRef, `${expanded}|${showSettings}|${query === null}|${current.key}|${tabs.length}`);
+  const strip = useScrollStrip(idxRef, `${expanded}|${showSettings}|${query === null}|${current.key}`);
 
   const capture = async () => {
     const t = text.trim();
@@ -239,13 +277,85 @@ export function EdgeApp() {
     }
   };
 
+  /** Guarda un cambio hecho desde la ficha, sin abrir la nota. */
+  const quickSave = async (id: string, change: (n: Note) => Note) => {
+    const n = notes.find((x) => x.id === id);
+    if (!n) return;
+    const next = change(n);
+    setNotes((ns) => sortNotes(ns.map((x) => (x.id === id ? next : x))));
+    try {
+      const saved = await api.saveNote(next);
+      // Si mientras tanto hubo otro cambio en la ficha, ese es el que vale.
+      setNotes((ns) => ns.map((x) => (x === next ? saved : x)));
+      notifyChanged("edge");
+    } catch {
+      void load();
+    }
+  };
+
+  const quickTrash = async (n: Note) => {
+    try {
+      await api.trashNote(n.id);
+      setNotes((ns) => ns.filter((x) => x.id !== n.id));
+      setTrashed(n);
+      notifyChanged("edge");
+    } catch {
+      void load();
+    }
+  };
+
+  const undoTrash = async () => {
+    if (!trashed) return;
+    try {
+      await api.restoreNote(trashed.id);
+      setTrashed(null);
+      notifyChanged("edge");
+      await load();
+    } catch {
+      // Sigue en la papelera; se puede restaurar desde la ventana grande.
+    }
+  };
+
   const editing = editingId ? notes.find((n) => n.id === editingId) : undefined;
+
+  // Esc retrocede un paso cada vez; Ctrl+F busca, Ctrl+N crea y Ctrl+, abre los ajustes.
+  useEffect(() => {
+    if (!expanded) return;
+    const onKey = (e: KeyboardEvent) => {
+      const k = e.key.toLowerCase();
+      if (e.key === "Escape") {
+        e.preventDefault();
+        if (showSettings) setShowSettings(false);
+        else if (editingId) {
+          setBack(true);
+          setEditingId(null);
+        } else if (query !== null) setQuery(null);
+        else void collapse();
+      } else if (e.ctrlKey && (k === "f" || k === "k")) {
+        e.preventDefault();
+        setShowSettings(false);
+        setEditingId(null);
+        setQuery((q) => q ?? "");
+      } else if (e.ctrlKey && k === "n") {
+        e.preventDefault();
+        setShowSettings(false);
+        setQuery(null);
+        void newNote();
+      } else if (e.ctrlKey && k === ",") {
+        e.preventDefault();
+        setEditingId(null);
+        setShowSettings(true);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
 
   const countOf = (key: string) => notes.filter((n) => noteInCompactTab(n, key)).length;
 
   return (
     <div
-      className="edge-root"
+      className={`edge-root at-${settings.edgePosition}`}
       onMouseEnter={onEnter}
       onMouseLeave={onLeave}
       onInputCapture={markInputActivity}
@@ -254,55 +364,124 @@ export function EdgeApp() {
     >
       {!expanded ? (
         <div className="ctabw hs">
-          <div className="ctab" title={`${pinnedCount} fijadas`}>
-            <span className="count" key={pinnedCount}>
-              {pinnedCount}
-            </span>
-          </div>
+          <button
+            className="ctab"
+            title={`${pinnedCount} fijadas · ${todayCount} para hoy`}
+            aria-label="Abrir las notas"
+            onClick={() => {
+              window.clearTimeout(timers.current.open);
+              void expand();
+            }}
+          >
+            {Icon.note}
+            {badge !== null && (
+              <span className="count" key={badge}>
+                {badge}
+              </span>
+            )}
+            {todayCount > 0 && settings.edgeBadge !== "today" && <i className="today-dot" />}
+          </button>
         </div>
       ) : (
         <div className={`epw hs${closing ? " closing" : ""}`}>
           <div className="epanel" ref={panelRef}>
-            <div className="idxw">
-              <nav className={`idx${strip.className}`} ref={idxRef} onWheel={strip.onWheel}>
-                {tabs.map((t) => (
-                  <button
-                    key={t.key}
-                    className={t.key === current.key ? "on" : undefined}
-                    onClick={() => {
-                      setTab(t.key);
+            <header className="ehead">
+              {query === null ? (
+                <span className="edate">
+                  <b>{longDay(today)}</b>
+                  <small>{todayCount === 0 ? "Nada pendiente para hoy" : `${todayCount} para hoy`}</small>
+                </span>
+              ) : (
+                <label className="esearch">
+                  {Icon.search}
+                  <input
+                    autoFocus
+                    value={query}
+                    placeholder="Buscar en todas las notas"
+                    aria-label="Buscar en todas las notas"
+                    onChange={(e) => {
+                      setQuery(e.target.value);
                       setEditingId(null);
-                      setBack(false);
+                      setShowSettings(false);
                     }}
-                  >
-                    {t.label}
-                    {t.key !== "recent" && <small>{countOf(t.key)}</small>}
-                  </button>
-                ))}
-              </nav>
+                  />
+                </label>
+              )}
               <button
-                className="big"
-                title="Abrir la ventana grande"
-                onClick={() => openBig(editing?.id)}
+                className={`hbtn${query !== null ? " on" : ""}`}
+                title={query === null ? "Buscar (Ctrl+F)" : "Cerrar la búsqueda"}
+                aria-label={query === null ? "Buscar" : "Cerrar la búsqueda"}
+                onClick={() => {
+                  setShowSettings(false);
+                  setEditingId(null);
+                  setQuery(query === null ? "" : null);
+                }}
               >
-                {Icon.expand}
-                Ampliar
+                {query === null ? Icon.search : Icon.close}
               </button>
               <button
-                className={`keep${pinned ? " on" : ""}`}
+                className={`hbtn keep${pinned ? " on" : ""}`}
                 title={pinned ? "Se queda abierta. Clic para que se pliegue al salir" : "Dejar abierta"}
+                aria-label="Dejar abierta"
+                aria-pressed={pinned}
                 onClick={() => setPinned(!pinned)}
               >
                 {Icon.lock(pinned)}
               </button>
-            </div>
+              <button
+                className={`hbtn${showSettings ? " on" : ""}`}
+                title="Ajustes (Ctrl+,)"
+                aria-label="Ajustes"
+                aria-pressed={showSettings}
+                onClick={() => {
+                  setEditingId(null);
+                  setQuery(null);
+                  setShowSettings(!showSettings);
+                }}
+              >
+                {Icon.gear}
+              </button>
+              <button className="hbtn" title="Abrir la ventana grande" aria-label="Abrir la ventana grande" onClick={() => openBig(editing?.id)}>
+                {Icon.expand}
+              </button>
+            </header>
+            {!showSettings && query === null && (
+              <div className="idxw">
+                <nav className={`idx${strip.className}`} ref={idxRef} onWheel={strip.onWheel}>
+                  {tabs.map((t) => (
+                    <button
+                      key={t.key}
+                      className={t.key === current.key ? "on" : undefined}
+                      onClick={() => {
+                        setTab(t.key);
+                        setEditingId(null);
+                        setBack(false);
+                      }}
+                    >
+                      {t.label}
+                      {t.key !== "recent" && <small>{countOf(t.key)}</small>}
+                    </button>
+                  ))}
+                </nav>
+              </div>
+            )}
             <div className="page">
-              {editing ? (
+              {showSettings ? (
+                <div className="ee">
+                  <div className="ee-bar">
+                    <button className="back" onClick={() => setShowSettings(false)}>
+                      {Icon.back}
+                      Ajustes
+                    </button>
+                  </div>
+                  <SettingsPanel control={control} />
+                </div>
+              ) : editing ? (
                 <EdgeEditor
                   key={editing.id}
                   note={editing}
                   sections={sections}
-                  backLabel={current.label}
+                  backLabel={query === null ? current.label : "Búsqueda"}
                   autoFocus={editing.id === focusNew}
                   onBack={() => {
                     setBack(true);
@@ -310,6 +489,7 @@ export function EdgeApp() {
                   }}
                   onSaved={(n) => setNotes((ns) => sortNotes(ns.map((x) => (x.id === n.id ? n : x))))}
                   onTrashed={(id) => {
+                    setTrashed(editing);
                     setNotes((ns) => ns.filter((x) => x.id !== id));
                     setBack(true);
                     setEditingId(null);
@@ -318,7 +498,22 @@ export function EdgeApp() {
                 />
               ) : (
                 <div className={`listpane${back ? " back" : ""}`}>
-                  <CompactNoteGrid key={current.key} notes={list} sections={sections} onOpenNote={setEditingId} />
+                  <CompactNoteGrid
+                    key={query === null ? current.key : "search"}
+                    notes={list}
+                    sections={sections}
+                    onOpenNote={setEditingId}
+                    empty={searching ? "Ninguna nota coincide." : "No hay notas aquí."}
+                    quick={{
+                      onPin: (n) => void quickSave(n.id, (x) => ({ ...x, pinned: !x.pinned })),
+                      onTrash: (n) => void quickTrash(n),
+                      onToggleItem: (n, itemId) =>
+                        void quickSave(n.id, (x) => ({
+                          ...x,
+                          checklist: x.checklist.map((i) => (i.id === itemId ? { ...i, done: !i.done } : i)),
+                        })),
+                    }}
+                  />
                   <div className="cap">
                     <input
                       ref={inputRef}
@@ -327,7 +522,6 @@ export function EdgeApp() {
                       onChange={(e) => setText(e.target.value)}
                       onKeyDown={(e) => {
                         if (e.key === "Enter") void capture();
-                        if (e.key === "Escape") void collapse();
                       }}
                     />
                     <button
@@ -337,6 +531,17 @@ export function EdgeApp() {
                       {Icon.plus}
                     </button>
                   </div>
+                </div>
+              )}
+              {trashed && (
+                <div className="undo" role="status">
+                  <span>
+                    <b>{noteTitle(trashed)}</b> a la papelera
+                  </span>
+                  <button onClick={() => void undoTrash()}>
+                    {Icon.restore}
+                    Deshacer
+                  </button>
                 </div>
               )}
             </div>

@@ -595,7 +595,7 @@ button:hover .ico-calendar .days circle:nth-child(2) {
 .checklist .x:hover {
   opacity: 1;
   color: var(--danger);
-  background: rgb(31 33 36 / 7%);
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
 }
 
 .checklist .x .ico {
@@ -967,9 +967,6 @@ button:hover .ico-calendar .days circle:nth-child(2) {
   gap: 6px;
 }
 
-.edge-root .keep {
-  transition: color var(--d-2), background var(--d-2), transform var(--d-1) var(--ease-out);
-}
 
 /* ---------- Calendario ---------- */
 
@@ -1067,12 +1064,67 @@ button:hover .ico-calendar .days circle:nth-child(2) {
   scroll-behavior: smooth;
   overscroll-behavior: contain;
   scrollbar-width: thin;
-  scrollbar-color: rgb(31 33 36 / 22%) transparent;
+  scrollbar-color: color-mix(in srgb, var(--ink) 22%, transparent) transparent;
 }
 
 .side {
   scrollbar-width: thin;
   scrollbar-color: var(--frame-line) transparent;
+}
+
+/* ---------- Ajustes y acciones rápidas ---------- */
+
+.ico-gear .turn {
+  transform-origin: 8px 8px;
+  transition: transform var(--d-4) var(--ease-out);
+}
+
+button:hover > .ico-gear .turn {
+  transform: rotate(60deg);
+}
+
+.set-dialog[open] {
+  animation: vsn-rise var(--d-3) var(--ease-out) backwards;
+}
+
+.set-dialog[open]::backdrop {
+  animation: vsn-fade var(--d-2) backwards;
+}
+
+.switch,
+.choice button,
+.sticky .quick {
+  transition:
+    background var(--d-2),
+    color var(--d-2),
+    opacity var(--d-2);
+}
+
+.switch i {
+  transition: transform var(--d-2) var(--ease-out);
+}
+
+.edge-root .ctab {
+  transition:
+    height var(--d-2) var(--ease-out),
+    background var(--d-2),
+    box-shadow var(--d-2);
+}
+
+.edge-root .ctabw:hover .ctab {
+  height: 27px;
+}
+
+.edge-root .undo {
+  animation: vsn-rise var(--d-3) var(--ease-out) backwards;
+}
+
+.edge-root.at-left .epanel {
+  transform-origin: 0 100%;
+}
+
+.edge-root.at-center .epanel {
+  transform-origin: 50% 100%;
 }
 
 /* ---------- Menos movimiento ---------- */

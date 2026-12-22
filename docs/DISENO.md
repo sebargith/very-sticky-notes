@@ -22,14 +22,16 @@ Límites aceptados: el sistema operativo (Windows y Android) ve las notas descif
 
 ### PC (Windows)
 - **Pestaña en el borde:** ventana sin bordes, transparente, siempre encima, fuera de la barra de tareas.
-  - Plegada: franja de unos 14 × 64 px con el color de la nota y un número con los pendientes del día; puede latir si se acerca un recordatorio.
+  - Plegada: pestaña de 92 × 28 px arriba, a la izquierda, al centro o a la derecha, con un número a elegir (fijadas, para hoy o ninguno) y un punto si algo vence hoy.
+  - Desplegada: fecha y cuántas hay para hoy, buscador en todas las notas, secciones, ajustes y captura. Desde cada ficha se fija, se manda a la papelera (con «Deshacer») y se marcan los ítems de la lista sin abrirla. Esc retrocede un paso a la vez.
   - Se despliega al pasar el mouse (después de ~150 ms) y se pliega al salir (después de ~400 ms). Botón de chincheta para fijarla abierta.
   - Pasar el mouse no roba el foco; solo toma el teclado al hacer clic. Al plegarse devuelve el foco a la app anterior.
   - Se arrastra por el borde y queda pegada al lado o esquina que se elija. Evitar la esquina inferior derecha ("mostrar escritorio").
   - **Se oculta en pantalla completa:** `SHQueryUserNotificationState` y, como respaldo, comparar el rectángulo de la ventana activa (`GetForegroundWindow`) con el monitor. Con varios monitores, solo se oculta si la pantalla completa está en el monitor de la pestaña. Vuelve a aparecer al salir.
 - **Atajo global** (por ejemplo `Ctrl+Shift+Space`) para captura rápida o para desplegar la pestaña.
 - Ícono en la bandeja del sistema, inicio automático con Windows y buscador `Ctrl+K`.
-- **Inicio con Windows:** la versión instalada se activa sola la primera vez y se puede quitar desde la bandeja («Iniciar con Windows»); si se quita, no vuelve a activarse. Al iniciar con la sesión arranca discreta: solo la bandeja y la pestaña del borde, sin abrir la ventana. Una sola instancia: abrirla de nuevo muestra la ventana que ya está corriendo.
+- **Inicio con Windows:** la versión instalada se activa sola la primera vez y se puede quitar desde la bandeja («Iniciar con Windows») o desde Ajustes; si se quita, no vuelve a activarse. Al iniciar con la sesión arranca discreta: solo la bandeja y la pestaña del borde, sin abrir la ventana. Una sola instancia: abrirla de nuevo muestra la ventana que ya está corriendo.
+- **Ajustes** (engranaje, `Ctrl+,` o bandeja): inicio con Windows, abrir siempre minimizada, posición, tamaño, forma de desplegar, vista inicial y número de la pestaña, ocultar en pantalla completa, tema claro, oscuro o del sistema, avisos y atajo global. Son de cada dispositivo: se guardan en `ajustes.json`, no se sincronizan y no contienen notas. En Android solo aparecen tema y avisos.
 - Plugins de Tauri útiles: `global-shortcut`, `autostart`, `positioner`, `window-state`. Llamadas a Win32 con el crate `windows`.
 
 ### Android
@@ -103,7 +105,7 @@ Límites aceptados: el sistema operativo (Windows y Android) ve las notas descif
 Sin servidor no hay un lugar donde los cambios esperen: dos dispositivos solo se sincronizan cuando están en línea al mismo tiempo.
 
 ## 5. Funcionalidades futuras (todas locales)
-Notas de voz (whisper.cpp), OCR (Tesseract), IA local (Ollama) para clasificar en secciones, extraer tareas y resumir, vista kanban, importar .ics, aviso configurable antes de la hora, fechas en lenguaje natural ("mañana a las 9"), Markdown, enlaces entre notas y modo oscuro.
+Notas de voz (whisper.cpp), OCR (Tesseract), IA local (Ollama) para clasificar en secciones, extraer tareas y resumir, vista kanban, importar .ics, aviso configurable antes de la hora, fechas en lenguaje natural ("mañana a las 9"), Markdown y enlaces entre notas.
 
 Descartado por privacidad: integración con Google Calendar, bot de Telegram, IA en la nube, compartir con otras personas.
 

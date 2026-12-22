@@ -52,10 +52,12 @@ export const Icon = {
   pin: (on: boolean) =>
     svg(
       "pin",
-      <g className="pin-g" transform="rotate(38 8 8)">
-        <path d={PIN_BODY} fill="currentColor" fillOpacity={on ? 1 : 0.16} />
-        <path d="M5.5 2.75h5" />
-        <path d="M8 8.75v4.75" />
+      <g transform="rotate(38 8 8)">
+        <g className="pin-g">
+          <path d={PIN_BODY} fill="currentColor" fillOpacity={on ? 1 : 0.16} />
+          <path d="M5.5 2.75h5" />
+          <path d="M8 8.75v4.75" />
+        </g>
       </g>,
       on ? "on" : "",
     ),
@@ -148,6 +150,20 @@ export const Icon = {
       <rect x="5.5" y="1.75" width="5" height="2.5" rx=".75" />
       <path className="arrow" d="M8 6.75v4.5M6 9.25l2 2 2-2" />
     </>,
+  ),
+  /** Engranaje: ajustes. */
+  gear: svg(
+    "gear",
+    <g className="turn">
+      <path
+        d="M6.9 1.75h2.2l.4 1.7 1.2.5 1.5-.9 1.55 1.55-.9 1.5.5 1.2 1.7.4v2.2l-1.7.4-.5 1.2.9 1.5-1.55 1.55-1.5-.9-1.2.5-.4 1.7H6.9l-.4-1.7-1.2-.5-1.5.9-1.55-1.55.9-1.5-.5-1.2-1.7-.4V7.7l1.7-.4.5-1.2-.9-1.5L3.8 3.05l1.5.9 1.2-.5z"
+        transform="translate(0 -.8)"
+        fill="currentColor"
+        fillOpacity={0.16}
+        strokeWidth={1.3}
+      />
+      <circle cx="8" cy="8" r="2.1" />
+    </g>,
   ),
   close: svg("close", <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />),
   check: svg("check", <path d="M3.25 8.5l3 3 6.5-7" strokeWidth={1.8} />),

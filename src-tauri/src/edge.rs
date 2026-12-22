@@ -7,13 +7,16 @@ use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize};
 
+use crate::settings::{EdgePosition, EdgeSize, SettingsState};
+
 pub const LABEL: &str = "edge";
 
 /// Tamaños lógicos (incluyen el margen para la sombra dura).
-const COLLAPSED: (f64, f64) = (84.0, 24.0);
+const COLLAPSED: (f64, f64) = (92.0, 28.0);
 const EXPANDED: (f64, f64) = (372.0, 540.0);
+const EXPANDED_LARGE: (f64, f64) = (472.0, 700.0);
 /// Deja libre el lateral donde suele estar la barra de desplazamiento de otras ventanas.
-const RIGHT_MARGIN: f64 = 28.0;
+const SIDE_MARGIN: f64 = 28.0;
 
 #[derive(Default)]
 pub struct EdgeState {
@@ -30,19 +33,29 @@ fn anchored_geometry(
     origin: PhysicalPosition<i32>,
     area: PhysicalSize<u32>,
     scale: f64,
-    expanded: bool,
+    (width, height): (f64, f64),
+    side: EdgePosition,
 ) -> (PhysicalPosition<i32>, PhysicalSize<u32>) {
-    let (width, height) = if expanded { EXPANDED } else { COLLAPSED };
-    let size = PhysicalSize::new((width * scale).round() as u32, (height * scale).round() as u32);
-    let right_margin = (RIGHT_MARGIN * scale).round() as i32;
+    // En pantallas bajas el panel grande se recorta para no salirse por arriba.
+    let size = PhysicalSize::new(
+        ((width * scale).round() as u32).min(area.width),
+        ((height * scale).round() as u32).min(area.height),
+    );
+    let margin = (SIDE_MARGIN * scale).round() as i32;
+    let free = area.width as i32 - size.width as i32;
+    let x = match side {
+        EdgePosition::Left => margin.min(free),
+        EdgePosition::Center => free / 2,
+        EdgePosition::Right => free - margin,
+    };
     let position = PhysicalPosition::new(
-        (origin.x + area.width as i32 - size.width as i32 - right_margin).max(origin.x),
+        (origin.x + x).max(origin.x),
         (origin.y + area.height as i32 - size.height as i32).max(origin.y),
     );
     (position, size)
 }
 
-/// Coloca la ventana junto a la esquina inferior derecha del área de trabajo del monitor actual.
+/// Coloca la ventana sobre el borde inferior (izquierda, centro o derecha) del área de trabajo del monitor actual.
 pub fn place(app: &AppHandle, expanded: bool) -> tauri::Result<()> {
     let Some(w) = app.get_webview_window(LABEL) else {
         return Ok(());
@@ -53,7 +66,14 @@ pub fn place(app: &AppHandle, expanded: bool) -> tauri::Result<()> {
     let area = m.work_area();
     // El origen del escritorio es físico: no depende del DPI que conserve la ventana
     // después de desconectar un monitor. Solo los tamaños y márgenes se escalan.
-    let (position, size) = anchored_geometry(area.position, area.size, m.scale_factor(), expanded);
+    let settings = app.state::<SettingsState>().get();
+    let logical = match (expanded, settings.edge_size) {
+        (false, _) => COLLAPSED,
+        (true, EdgeSize::Normal) => EXPANDED,
+        (true, EdgeSize::Large) => EXPANDED_LARGE,
+    };
+    let (position, size) =
+        anchored_geometry(area.position, area.size, m.scale_factor(), logical, settings.edge_position);
     let move_needed = w.outer_position()? != position;
     let resize_needed = w.inner_size()? != size;
     // Al crecer, primero se mueve y luego se agranda; al encoger, al revés: así no asoma fuera de la pantalla.
@@ -74,6 +94,12 @@ pub fn place(app: &AppHandle, expanded: bool) -> tauri::Result<()> {
     }
     app.state::<EdgeState>().expanded.store(expanded, Ordering::Relaxed);
     Ok(())
+}
+
+/// Vuelve a colocarla tras cambiar su posición o tamaño en los ajustes.
+pub fn replace(app: &AppHandle) {
+    let expanded = app.state::<EdgeState>().expanded.load(Ordering::Relaxed);
+    let _ = place(app, expanded);
 }
 
 #[tauri::command]
@@ -217,7 +243,9 @@ fn watch(app: &AppHandle) {
         .get_webview_window(LABEL)
         .and_then(|w| w.current_monitor().ok().flatten())
         .map(|m| (m.position().x, m.position().y));
-    let fullscreen = win::foreground_is_fullscreen(monitor, &st.last_foreground);
+    // Siempre se consulta: de paso recuerda la ventana a la que se devuelve el foco.
+    let fullscreen = win::foreground_is_fullscreen(monitor, &st.last_foreground)
+        && app.state::<SettingsState>().get().hide_fullscreen;
     // Con la pestaña desplegada y en uso no se oculta de golpe.
     if fullscreen != st.fullscreen_hidden.load(Ordering::Relaxed) && !st.expanded.load(Ordering::Relaxed) {
         st.fullscreen_hidden.store(fullscreen, Ordering::Relaxed);
@@ -235,10 +263,11 @@ mod tests {
             PhysicalPosition::new(0, 0),
             PhysicalSize::new(2560, 1540),
             1.25,
-            false,
+            COLLAPSED,
+            EdgePosition::Right,
         );
-        assert_eq!(size, PhysicalSize::new(105, 30));
-        assert_eq!(position, PhysicalPosition::new(2420, 1510));
+        assert_eq!(size, PhysicalSize::new(115, 35));
+        assert_eq!(position, PhysicalPosition::new(2410, 1505));
         assert_eq!(position.y + size.height as i32, 1540);
     }
 
@@ -248,20 +277,35 @@ mod tests {
             PhysicalPosition::new(-1920, -200),
             PhysicalSize::new(1920, 1080),
             1.5,
-            false,
+            COLLAPSED,
+            EdgePosition::Right,
         );
-        assert_eq!(size, PhysicalSize::new(126, 36));
-        assert_eq!(position, PhysicalPosition::new(-168, 844));
+        assert_eq!(size, PhysicalSize::new(138, 42));
+        assert_eq!(position, PhysicalPosition::new(-180, 838));
     }
 
     #[test]
     fn expanding_preserves_bottom_and_right_clearance() {
         let origin = PhysicalPosition::new(0, 0);
         let area = PhysicalSize::new(2560, 1540);
-        let (tab_position, tab_size) = anchored_geometry(origin, area, 1.25, false);
-        let (panel_position, panel_size) = anchored_geometry(origin, area, 1.25, true);
+        let (tab_position, tab_size) = anchored_geometry(origin, area, 1.25, COLLAPSED, EdgePosition::Right);
+        let (panel_position, panel_size) = anchored_geometry(origin, area, 1.25, EXPANDED, EdgePosition::Right);
         assert_eq!(tab_position.x + tab_size.width as i32, panel_position.x + panel_size.width as i32);
         assert_eq!(tab_position.y + tab_size.height as i32, panel_position.y + panel_size.height as i32);
+    }
+
+    #[test]
+    fn every_side_and_size_stays_inside_the_work_area() {
+        let origin = PhysicalPosition::new(-1366, 40);
+        let area = PhysicalSize::new(1366, 720);
+        for side in [EdgePosition::Left, EdgePosition::Center, EdgePosition::Right] {
+            for logical in [COLLAPSED, EXPANDED, EXPANDED_LARGE] {
+                let (p, s) = anchored_geometry(origin, area, 1.25, logical, side);
+                assert!(p.x >= origin.x && p.x + s.width as i32 <= origin.x + area.width as i32);
+                assert!(p.y >= origin.y);
+                assert_eq!(p.y + s.height as i32, origin.y + area.height as i32);
+            }
+        }
     }
 
     #[test]

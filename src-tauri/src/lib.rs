@@ -5,6 +5,7 @@ mod edge;
 mod model;
 mod reminders;
 mod replica;
+mod settings;
 mod store;
 mod sync;
 mod sync_service;
@@ -160,6 +161,7 @@ pub fn run() {
         app.manage(AppState(Mutex::new(store)));
         sync_service::init(app.handle(), &dir);
         reminders::init(app.handle());
+        app.manage(settings::SettingsState::load(&dir));
 
         #[cfg(desktop)]
         {
@@ -175,6 +177,9 @@ pub fn run() {
         edge::edge_activity,
         edge::show_main,
         export_calendar,
+        desktop::set_autostart,
+        settings::get_settings,
+        settings::set_settings,
         reminders::set_reminders,
         sync_service::sync_status,
         sync_service::desktop::pair_start,
@@ -198,6 +203,8 @@ pub fn run() {
     let builder = builder.invoke_handler(tauri::generate_handler![
         update::android::update_check,
         update::android::update_install,
+        settings::get_settings,
+        settings::set_settings,
         reminders::set_reminders,
         sync_service::sync_status,
         sync_service::phone::sync_now,

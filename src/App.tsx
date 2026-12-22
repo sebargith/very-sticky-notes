@@ -11,6 +11,8 @@ import { useIndicator } from "./motion";
 import { copyForDay } from "./noteCopy";
 import { NoteEditor } from "./NoteEditor";
 import { RecentNotes } from "./RecentNotes";
+import { useSettings } from "./settings";
+import { SettingsPanel } from "./SettingsPanel";
 import { Sidebar, type SecFilter } from "./Sidebar";
 import { Trash } from "./Trash";
 import { notifyChanged, onChanged, onEvent } from "./sync";
@@ -40,6 +42,9 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   /** En pantallas estrechas (celular) la barra lateral es un panel que se abre con ☰. */
   const [drawer, setDrawer] = useState(false);
+  const settings = useSettings();
+  const [showSettings, setShowSettings] = useState(false);
+  const settingsRef = useRef<HTMLDialogElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const tabsRef = useRef<HTMLElement>(null);
   const segRef = useRef<HTMLSpanElement>(null);
@@ -81,6 +86,14 @@ export default function App() {
       }),
     [],
   );
+
+  useEffect(() => onEvent("open-settings", () => setShowSettings(true)), []);
+  // El diálogo nativo se encarga del foco, de Esc y de dejar lo demás inactivo.
+  useEffect(() => {
+    const d = settingsRef.current;
+    if (showSettings) d?.showModal();
+    else d?.close();
+  }, [showSettings]);
 
   const reloadAndNotify = useCallback(async () => {
     await reload();
@@ -230,17 +243,19 @@ export default function App() {
     const t = window.setInterval(() => setClock(Date.now()), 60 * 60 * 1000);
     return () => window.clearInterval(t);
   }, []);
+  const remind = settings.settings.reminders;
   useEffect(() => {
+    if (!settings.ready) return;
     const t = window.setTimeout(() => {
       const sectionName = (id: string | null) => sections.find((s) => s.id === id)?.name;
-      const items = upcomingReminders(notes, Date.now(), (n) => ({
+      const items = !remind ? [] : upcomingReminders(notes, Date.now(), (n) => ({
         title: noteTitle(n),
         body: [n.time, sectionName(n.sectionId)].filter(Boolean).join(" · "),
       }));
       invoke("set_reminders", { items }).catch(() => {});
     }, 800);
     return () => window.clearTimeout(t);
-  }, [notes, sections, clock]);
+  }, [notes, sections, clock, remind, settings.ready]);
 
   const exportCalendar = async () => {
     try {
@@ -260,6 +275,13 @@ export default function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const k = e.key.toLowerCase();
+      if (e.ctrlKey && k === ",") {
+        e.preventDefault();
+        setShowSettings(true);
+        return;
+      }
+      // Con los ajustes abiertos, los atajos no actúan sobre las notas de atrás.
+      if (document.querySelector("dialog[open]")) return;
       if (e.ctrlKey && !e.altKey && !e.shiftKey && k === "n") {
         e.preventDefault();
         void newNote();
@@ -341,6 +363,9 @@ export default function App() {
             onChange={(e) => setQuery(e.target.value)}
           />
         </label>
+        <button className="gear cs" onClick={() => setShowSettings(true)} title="Ajustes (Ctrl+,)" aria-label="Ajustes">
+          {Icon.gear}
+        </button>
         <button className="new cs" onClick={() => void newNote()} title="Nota nueva (Ctrl+N)">
           {Icon.plus}
           <span className="lbl">Nota</span>
@@ -378,6 +403,27 @@ export default function App() {
         onError={onError}
       />
       <div className="scrim" onClick={() => setDrawer(false)} aria-hidden />
+
+      <dialog
+        className="set-dialog"
+        ref={settingsRef}
+        aria-label="Ajustes"
+        onClose={() => setShowSettings(false)}
+        onClick={(e) => e.target === e.currentTarget && setShowSettings(false)}
+      >
+        {showSettings && (
+          <div className="set-box">
+            <header>
+              {Icon.gear}
+              <h2>Ajustes</h2>
+              <button onClick={() => setShowSettings(false)} title="Cerrar" aria-label="Cerrar">
+                {Icon.close}
+              </button>
+            </header>
+            <SettingsPanel control={settings} />
+          </div>
+        )}
+      </dialog>
 
       <main className="main">
         <UpdateBanner />
