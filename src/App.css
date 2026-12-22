@@ -377,7 +377,7 @@ select option {
 
 .cols {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 3px 6px;
 }
 
@@ -926,7 +926,7 @@ html.edge body {
   min-height: 0;
   overflow-y: auto;
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   grid-auto-rows: max-content;
   gap: 12px;
   padding: 14px 14px 10px;
@@ -1473,6 +1473,9 @@ html.edge body {
 }
 
 .when.empty {
+  margin: 0;
+  padding: 0;
+  font: inherit;
   color: var(--ink2);
 }
 
@@ -2650,7 +2653,7 @@ html.edge body {
 /* Con el panel grande caben tres columnas. */
 @media (min-width: 440px) {
   .edge-root .grid {
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
@@ -2968,4 +2971,357 @@ html.edge body {
 .set-foot .ico {
   width: 13px;
   height: 13px;
+}
+
+/* ---------- Texto con formato ---------- */
+
+.body,
+.edge-root .ee-body {
+  padding: 2px;
+}
+
+.body.rich,
+.ee-body.rich {
+  overflow: visible;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  cursor: text;
+  user-select: text;
+}
+
+.rich .b {
+  font-weight: 700;
+}
+
+.rich .i {
+  font-style: italic;
+}
+
+.rich a {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--accent);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.rich a:hover {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+.rich .nlink {
+  padding: 0 5px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--c, var(--ink)) 16%, transparent);
+  text-decoration: none;
+}
+
+.rich a.nlink:hover {
+  background: color-mix(in srgb, var(--c) 30%, transparent);
+}
+
+.rich .nlink.gone {
+  color: var(--ink2);
+  text-decoration: line-through;
+}
+
+.body-edit {
+  position: relative;
+  max-width: 720px;
+}
+
+.link-pick {
+  position: relative;
+  z-index: 3;
+  max-width: 340px;
+  margin: 4px 0 8px;
+  padding: 4px;
+  list-style: none;
+  border-radius: var(--r);
+  background: var(--card);
+  box-shadow: var(--sh-2);
+  font-size: 13px;
+}
+
+.link-pick button {
+  width: 100%;
+  padding: 6px 10px;
+  border-left: 3px solid var(--c);
+  border-radius: 3px;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.link-pick button.on,
+.link-pick button:hover {
+  background: color-mix(in srgb, var(--c) 16%, transparent);
+}
+
+.link-pick .none {
+  padding: 6px 10px;
+  color: var(--ink2);
+}
+
+/* ---------- Imágenes ---------- */
+
+.note-imgs {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  align-items: start;
+  gap: 10px;
+  max-width: 720px;
+  margin: 14px 0 4px;
+}
+
+.edge-root .note-imgs {
+  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+  gap: 8px;
+  margin: 8px 0 4px;
+}
+
+.note-imgs.one {
+  grid-template-columns: minmax(0, 480px);
+}
+
+.note-imgs figure {
+  position: relative;
+  margin: 0;
+  max-height: 420px;
+  max-width: 100%;
+  border-radius: 4px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+}
+
+.note-imgs .open,
+.note-imgs img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.note-imgs .open {
+  cursor: zoom-in;
+}
+
+.note-imgs img {
+  object-fit: contain;
+}
+
+.note-imgs .wait {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 10px;
+  font-size: 12px;
+  text-align: center;
+  color: var(--ink2);
+}
+
+.note-imgs .x {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: rgb(20 20 25 / 62%);
+  color: #f4f1ea;
+  opacity: 0;
+}
+
+.note-imgs figure:hover .x,
+.note-imgs .x:focus-visible,
+.mobile .note-imgs .x {
+  opacity: 1;
+}
+
+.note-imgs .x .ico {
+  width: 13px;
+  height: 13px;
+}
+
+.sticky .card-img {
+  position: relative;
+  display: block;
+  height: 76px;
+  margin-bottom: 7px;
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.sticky .card-img img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.sticky .card-img i {
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgb(20 20 25 / 65%);
+  color: #f4f1ea;
+  font: 600 10.5px var(--f-ui);
+}
+
+.dropping {
+  outline: 2px dashed var(--accent);
+  outline-offset: -8px;
+}
+
+.viewer {
+  width: 100vw;
+  height: 100vh;
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  background: rgb(16 16 18 / 94%);
+  color: #f4f1ea;
+  cursor: zoom-out;
+}
+
+.viewer[open] {
+  display: grid;
+  place-items: center;
+}
+
+.viewer img {
+  max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 24px);
+  object-fit: contain;
+}
+
+.viewer .close {
+  position: fixed;
+  top: 12px;
+  right: 12px;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: rgb(20 20 25 / 70%);
+}
+
+.viewer .pos {
+  position: fixed;
+  bottom: 14px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 999px;
+  background: rgb(20 20 25 / 75%);
+  font-size: 13px;
+  cursor: default;
+}
+
+.viewer .pos button {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+}
+
+.edge-root .ee-adds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  margin-top: 6px;
+}
+
+.edge-root .ee-adds .ee-add {
+  margin: 0;
+}
+
+.edge-root .ee-error {
+  margin: 6px 16px 0;
+  font-size: 12.5px;
+  color: var(--danger);
+}
+
+/* ---------- Nota suelta en el escritorio ---------- */
+
+.float-root {
+  display: flex;
+  flex-direction: column;
+  background: var(--card);
+}
+
+.float-root .fbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  height: 30px;
+  padding: 0 4px 0 12px;
+  background: var(--c);
+  color: #fff8ee;
+  cursor: grab;
+}
+
+.float-root .fbar:active {
+  cursor: grabbing;
+}
+
+.float-root .fbar .when {
+  flex: 1;
+  min-width: 0;
+  font-size: 11.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+
+.float-root .fbar button {
+  width: 26px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-sm);
+  opacity: 0.75;
+}
+
+.float-root .fbar button:hover,
+.float-root .fbar button:focus-visible {
+  background: rgb(0 0 0 / 18%);
+  opacity: 1;
+}
+
+.float-root .fbar .ico {
+  width: 14px;
+  height: 14px;
+}
+
+.edge-root.float-root .paper {
+  margin: 0;
+  padding: 10px 14px 8px;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* Las herramientas aparecen solo al usar la nota: quieta, se ve como un papel. */
+.float-root .ee-adds,
+.float-root .note-imgs .x {
+  opacity: 0;
+}
+
+.float-root:hover .ee-adds,
+.float-root:focus-within .ee-adds {
+  opacity: 1;
+}
+
+.float-root .note-imgs figure:hover .x {
+  opacity: 1;
 }

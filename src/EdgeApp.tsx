@@ -7,6 +7,7 @@ import { noteInCompactTab, notesForCompactTab, pendingToday } from "./compactNot
 import { EdgeEditor } from "./EdgeEditor";
 import { shouldCollapse } from "./edgeInteraction";
 import { Icon, SkyIcon } from "./icons";
+import { importImage, useImageInput } from "./images";
 import { afterExit, EXIT_MS, useIndicator, useScrollStrip } from "./motion";
 import { useSettings } from "./settings";
 import { SettingsPanel } from "./SettingsPanel";
@@ -59,6 +60,8 @@ export function EdgeApp() {
   const lastNearAt = useRef(0);
   const lastInputAt = useRef(-Infinity);
   const pointerInside = useRef(false);
+  /** Mientras se elige una imagen, el cuadro de Windows no cuenta como salir del panel. */
+  const holding = useRef(false);
   const state = useRef({ expanded: false, pinned: false, capturing: false });
   state.current.pinned = pinned;
 
@@ -138,7 +141,7 @@ export function EdgeApp() {
     });
     // Al pasar a otra aplicación (clic fuera), la pestaña se pliega salvo que esté fijada.
     const onBlur = () => {
-      if (!state.current.pinned) void collapse();
+      if (!state.current.pinned && !holding.current) void collapse();
     };
     window.addEventListener("blur", onBlur);
     return () => {
@@ -188,6 +191,10 @@ export function EdgeApp() {
       }
       if (cancelled || !state.current.expanded) return;
       const now = performance.now();
+      if (holding.current) {
+        lastNearAt.current = now + MOVED_GRACE_MS;
+        return;
+      }
       if (activity.pointerNear) lastNearAt.current = Math.max(lastNearAt.current, now);
       const active = document.activeElement;
       const editableFocused = !!active && !!panelRef.current?.contains(active) &&
@@ -266,12 +273,24 @@ export function EdgeApp() {
     void collapse();
   };
 
-  const newNote = async () => {
+  const setHolding = (open: boolean) => {
+    if (holding.current && !open) lastNearAt.current = performance.now() + MOVED_GRACE_MS;
+    holding.current = open;
+  };
+
+  /** Deja la nota en su propia ventana, siempre a la vista. */
+  const float = (id: string) => void invoke("float_open", { id }).catch(() => {});
+
+  const newNote = async (images: File[] = []) => {
     try {
       const sectionId = sections.some((s) => s.id === tab) ? tab : null;
       let n = await api.createNote(sectionId);
       if (tab === "pinned" || tab === "agenda")
         n = await api.saveNote({ ...n, pinned: tab === "pinned", date: tab === "agenda" ? todayKey() : null });
+      if (images.length) {
+        const refs = await Promise.all(images.map(importImage));
+        n = await api.saveNote({ ...n, images: refs.filter((r, i) => refs.findIndex((x) => x.id === r.id) === i) });
+      }
       setNotes((ns) => sortNotes([n, ...ns]));
       notifyChanged("edge");
       setFocusNew(n.id);
@@ -321,11 +340,15 @@ export function EdgeApp() {
   };
 
   const editing = editingId ? notes.find((n) => n.id === editingId) : undefined;
+  // En la lista, pegar o soltar una imagen crea una nota con ella.
+  useImageInput((files) => void newNote(files), expanded && !showSettings && !editing);
 
   // Esc retrocede un paso cada vez; Ctrl+F busca, Ctrl+N crea y Ctrl+, abre los ajustes.
   useEffect(() => {
     if (!expanded) return;
     const onKey = (e: KeyboardEvent) => {
+      // La imagen ampliada se cierra sola con Esc.
+      if (document.querySelector("dialog[open]")) return;
       const k = e.key.toLowerCase();
       if (e.key === "Escape") {
         e.preventDefault();
@@ -516,13 +539,42 @@ export function EdgeApp() {
                 <EdgeEditor
                   key={editing.id}
                   note={editing}
+                  notes={notes}
                   sections={sections}
-                  backLabel={query === null ? current.label : "Búsqueda"}
+                  origin="edge"
                   autoFocus={editing.id === focusNew}
-                  onBack={() => {
-                    setBack(true);
-                    setEditingId(null);
-                  }}
+                  onOpenNote={setEditingId}
+                  onPicking={setHolding}
+                  bar={({ note, flush, togglePin, trash }) => (
+                    <div className="ee-bar">
+                      <button
+                        className="back"
+                        title="Volver a la lista"
+                        onClick={() =>
+                          void flush().then(() => {
+                            setBack(true);
+                            setEditingId(null);
+                          })
+                        }
+                      >
+                        {Icon.back}
+                        {query === null ? current.label : "Búsqueda"}
+                      </button>
+                      <span className="sp" />
+                      <button className={`iconbtn${note.pinned ? " on" : ""}`} onClick={togglePin} title={note.pinned ? "Fijada. Clic para soltarla" : "Fijar arriba"}>
+                        {Icon.pin(note.pinned)}
+                      </button>
+                      <button className="iconbtn" onClick={() => void flush().then(() => float(note.id))} title="Dejar en el escritorio, siempre a la vista" aria-label="Dejar en el escritorio">
+                        {Icon.float}
+                      </button>
+                      <button className="iconbtn" onClick={() => void flush().then(() => openBig(note.id))} title="Abrir en la ventana grande" aria-label="Abrir en la ventana grande">
+                        {Icon.open}
+                      </button>
+                      <button className="iconbtn danger" onClick={() => void trash()} title="Mandar a la papelera" aria-label="Mandar a la papelera">
+                        {Icon.trash}
+                      </button>
+                    </div>
+                  )}
                   onSaved={(n) => setNotes((ns) => sortNotes(ns.map((x) => (x.id === n.id ? n : x))))}
                   onTrashed={(id) => {
                     setTrashed(editing);
@@ -530,7 +582,6 @@ export function EdgeApp() {
                     setBack(true);
                     setEditingId(null);
                   }}
-                  onOpenBig={openBig}
                 />
               ) : (
                 <div className={`listpane${back ? " back" : ""}`}>
@@ -541,6 +592,7 @@ export function EdgeApp() {
                     onOpenNote={setEditingId}
                     empty={searching ? "Ninguna nota coincide." : "No hay notas aquí."}
                     quick={{
+                      onFloat: (n) => float(n.id),
                       onPin: (n) => void quickSave(n.id, (x) => ({ ...x, pinned: !x.pinned })),
                       onTrash: (n) => void quickTrash(n),
                       onToggleItem: (n, itemId) =>

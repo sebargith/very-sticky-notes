@@ -262,6 +262,7 @@ pub mod phone {
         let handle = app.clone();
         std::thread::spawn(move || {
             let mut pc: Option<SocketAddr> = None;
+            let mut sent = Vec::new();
             loop {
                 match rx.recv_timeout(INTERVAL) {
                     Ok(()) => {
@@ -271,13 +272,36 @@ pub mod phone {
                     Err(mpsc::RecvTimeoutError::Timeout) => {}
                     Err(mpsc::RecvTimeoutError::Disconnected) => return,
                 }
-                run_once(&handle, &mut pc);
+                run_once(&handle, &mut pc, &mut sent);
             }
         });
         poke(app);
     }
 
-    fn run_once(app: &AppHandle, pc: &mut Option<SocketAddr>) {
+    /// Imágenes, si falta alguna aquí o hay nuevas que el PC quizá no tiene (`sent` recuerda las
+    /// que ya se ofrecieron). Un fallo no afecta a las notas: se reintenta en la próxima vuelta.
+    fn sync_images(address: SocketAddr, vault: &Vault, docs: &impl sync::Docs, sent: &mut Vec<String>) -> bool {
+        let mut changed = false;
+        loop {
+            let Ok((have, missing)) = docs.images() else { break };
+            if missing.is_empty() && have == *sent {
+                break;
+            }
+            match sync::sync_images_as_client(address, vault, docs) {
+                Ok(r) => {
+                    changed |= r.changed;
+                    if !r.more {
+                        *sent = docs.images().map(|(have, _)| have).unwrap_or_default();
+                        break;
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+        changed
+    }
+
+    fn run_once(app: &AppHandle, pc: &mut Option<SocketAddr>, sent: &mut Vec<String>) {
         let st = app.state::<SyncState>();
         let Some(vault) = st.vault() else { return };
         st.update(app, |s| s.state = "syncing");
@@ -290,14 +314,19 @@ pub mod phone {
         }
         match result {
             Some(Ok(changed)) => {
+                if changed {
+                    notes_changed(app);
+                }
+                if let Some(address) = *pc
+                    && sync_images(address, &vault, docs, sent)
+                {
+                    notes_changed(app);
+                }
                 st.update(app, |s| {
                     s.state = "ok";
                     s.error = None;
                     s.last_sync_ms = Some(crate::model::now_ms());
                 });
-                if changed {
-                    notes_changed(app);
-                }
             }
             failed => {
                 let (state, message) = failure_status(failed.as_ref().and_then(|result| result.as_ref().err()));

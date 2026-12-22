@@ -9,6 +9,8 @@
 //!   y cada mensaje va sellado con XChaCha20-Poly1305.
 //! - **Protocolo:** el celular envía su versión; el PC responde con su versión y lo que al
 //!   celular le falta; el celular lo fusiona y envía lo que al PC le falta.
+//! - **Imágenes:** van en otra conexión, también cifrada y con llaves propias, después de las
+//!   notas. Si el otro dispositivo tiene una versión anterior, solo se quedan esperando.
 //!
 //! El PC escucha (puerto 47822); el celular se conecta cuando está en la misma WiFi.
 
@@ -36,6 +38,9 @@ pub const DISCOVERY_PORT: u16 = crate::update::DISCOVERY_PORT;
 pub const DISCOVERY_ASK: &[u8] = b"VSN-SYNC?";
 pub const DISCOVERY_ANSWER: &str = "VSN-SYNC";
 const MAGIC_SYNC: &[u8] = b"VSN1S";
+const MAGIC_IMAGES: &[u8] = b"VSN1I";
+/// Imágenes por conexión en cada sentido; el resto va en la siguiente vuelta.
+const IMAGES_PER_SESSION: usize = 12;
 const MAGIC_PAIR: &[u8] = b"VSN1P";
 const MAX_FRAME: usize = 256 * 1024 * 1024;
 pub const VAULT_UNAVAILABLE: &str = "No se pudo cargar la vinculación guardada. No se generó otra clave. Vuelve a abrir la app para reintentar.";
@@ -174,6 +179,10 @@ pub trait Docs {
     fn version(&self) -> Vec<u8>;
     fn updates_since(&self, theirs: &[u8]) -> Result<Vec<u8>>;
     fn apply(&self, updates: &[u8]) -> Result<bool>;
+    /// Imágenes que usan las notas: las que están aquí y las que faltan.
+    fn images(&self) -> Result<(Vec<String>, Vec<String>)>;
+    fn image(&self, id: &str) -> Result<Option<Vec<u8>>>;
+    fn put_image(&self, bytes: &[u8]) -> Result<String>;
 }
 
 impl Docs for Mutex<Store> {
@@ -191,6 +200,15 @@ impl Docs for Mutex<Store> {
             .unwrap_or_else(|e| e.into_inner())
             .apply_remote(updates)
             .map_err(|e| SyncError::Store(e.to_string()))
+    }
+    fn images(&self) -> Result<(Vec<String>, Vec<String>)> {
+        self.lock().unwrap_or_else(|e| e.into_inner()).images_in_use().map_err(|e| SyncError::Store(e.to_string()))
+    }
+    fn image(&self, id: &str) -> Result<Option<Vec<u8>>> {
+        self.lock().unwrap_or_else(|e| e.into_inner()).image(id).map_err(|e| SyncError::Store(e.to_string()))
+    }
+    fn put_image(&self, bytes: &[u8]) -> Result<String> {
+        self.lock().unwrap_or_else(|e| e.into_inner()).put_image(bytes).map_err(|e| SyncError::Store(e.to_string()))
     }
 }
 
@@ -300,6 +318,111 @@ pub fn sync_as_client(addr: SocketAddr, vault: &Vault, docs: &impl Docs) -> Resu
     if done != b"ok" {
         return Err(SyncError::Protocol);
     }
+    Ok(changed)
+}
+
+/// Lo que el celular tiene y lo que le falta.
+#[derive(Serialize, Deserialize)]
+struct ImagesAsk {
+    have: Vec<String>,
+    want: Vec<String>,
+}
+
+/// Lo que el PC va a enviar, lo que pide y si queda algo para otra vuelta.
+#[derive(Serialize, Deserialize)]
+struct ImagesAnswer {
+    sending: Vec<String>,
+    want: Vec<String>,
+    more: bool,
+}
+
+/// Recibe las imágenes anunciadas y guarda solo las que coinciden con su identificador.
+fn receive_images(ch: &mut Channel, ids: &[String], docs: &impl Docs) -> Result<bool> {
+    let mut changed = false;
+    for id in ids {
+        let bytes = ch.recv()?;
+        // Vacía: el otro lado ya no la tiene.
+        if bytes.is_empty() {
+            continue;
+        }
+        use sha2::Digest;
+        let actual: String = Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect();
+        if actual != *id {
+            return Err(SyncError::Protocol);
+        }
+        docs.put_image(&bytes)?;
+        changed = true;
+    }
+    Ok(changed)
+}
+
+fn send_images(ch: &mut Channel, ids: &[String], docs: &impl Docs) -> Result<()> {
+    for id in ids {
+        ch.send(&docs.image(id)?.unwrap_or_default())?;
+    }
+    Ok(())
+}
+
+fn json<T: Serialize>(v: &T) -> Result<Vec<u8>> {
+    serde_json::to_vec(v).map_err(|_| SyncError::Protocol)
+}
+
+#[derive(Default)]
+pub struct ImagesSynced {
+    /// Llegaron imágenes nuevas a este dispositivo.
+    pub changed: bool,
+    /// Quedan imágenes para otra vuelta.
+    pub more: bool,
+}
+
+/// Lado del celular: intercambia las imágenes que le faltan a cada uno.
+pub fn sync_images_as_client(addr: SocketAddr, vault: &Vault, docs: &impl Docs) -> Result<ImagesSynced> {
+    let (have, mut want) = docs.images()?;
+    let missing = want.len();
+    want.truncate(IMAGES_PER_SESSION);
+    let mut stream = TcpStream::connect_timeout(&addr, Duration::from_secs(3))?;
+    configure(&stream)?;
+    let client_nonce: [u8; 32] = rand::random();
+    write_frame(&mut stream, &[MAGIC_IMAGES, &client_nonce].concat())?;
+    let server_nonce = read_frame(&mut stream)?;
+    if server_nonce.len() != 32 {
+        return Err(SyncError::Protocol);
+    }
+    let (c2s, s2c) = session_keys(&vault.key_bytes()?, &[&client_nonce[..], &server_nonce].concat(), b"vsn images v1");
+    let mut ch = Channel::new(stream, c2s, s2c, true);
+    ch.send(&json(&ImagesAsk { have: have.clone(), want: want.clone() })?)?;
+    let answer: ImagesAnswer = serde_json::from_slice(&ch.recv()?).map_err(|_| SyncError::Protocol)?;
+    if answer.sending.iter().any(|id| !want.contains(id)) || answer.want.iter().any(|id| !have.contains(id)) {
+        return Err(SyncError::Protocol);
+    }
+    let changed = receive_images(&mut ch, &answer.sending, docs)?;
+    send_images(&mut ch, &answer.want, docs)?;
+    if ch.recv()? != b"ok" {
+        return Err(SyncError::Protocol);
+    }
+    Ok(ImagesSynced { changed, more: answer.more || (missing > want.len() && !answer.sending.is_empty()) })
+}
+
+/// Lado del PC. Devuelve si llegaron imágenes nuevas.
+fn serve_images(mut stream: TcpStream, first: &[u8], vault: &Vault, docs: &impl Docs) -> Result<bool> {
+    let client_nonce = &first[MAGIC_IMAGES.len()..];
+    if client_nonce.len() != 32 {
+        return Err(SyncError::Protocol);
+    }
+    let server_nonce: [u8; 32] = rand::random();
+    write_frame(&mut stream, &server_nonce)?;
+    let (c2s, s2c) = session_keys(&vault.key_bytes()?, &[client_nonce, &server_nonce[..]].concat(), b"vsn images v1");
+    let mut ch = Channel::new(stream, c2s, s2c, false);
+    let ask: ImagesAsk = serde_json::from_slice(&ch.recv()?).map_err(|_| SyncError::Protocol)?;
+    let (have, missing) = docs.images()?;
+    let sending: Vec<String> = ask.want.into_iter().filter(|id| have.contains(id)).take(IMAGES_PER_SESSION).collect();
+    let mut want: Vec<String> = missing.into_iter().filter(|id| ask.have.contains(id)).collect();
+    let more = want.len() > IMAGES_PER_SESSION;
+    want.truncate(IMAGES_PER_SESSION);
+    ch.send(&json(&ImagesAnswer { sending: sending.clone(), want: want.clone(), more })?)?;
+    send_images(&mut ch, &sending, docs)?;
+    let changed = receive_images(&mut ch, &want, docs)?;
+    ch.send(b"ok")?;
     Ok(changed)
 }
 
@@ -416,6 +539,9 @@ pub fn serve_connection(
     let first = read_frame(&mut s)?;
     if first.starts_with(MAGIC_SYNC) {
         return Ok(Served::Synced { changed: serve_sync(s, &first, vault, docs)? });
+    }
+    if first.starts_with(MAGIC_IMAGES) {
+        return Ok(Served::Synced { changed: serve_images(s, &first, vault, docs)? });
     }
     if first.starts_with(MAGIC_PAIR) {
         // Un solo intento por código: se retira antes de probarlo.
@@ -612,6 +738,7 @@ mod tests {
                 date: None,
                 time: None,
                 repeat: None,
+                images: None,
             })
             .unwrap();
         let pair = std::sync::Arc::new(Mutex::new(Some(PairCode { code: "123456".into(), expires_ms: i64::MAX })));
@@ -650,7 +777,7 @@ mod tests {
         phone.lock().unwrap().save_note(&NoteInput {
             id: note.id.clone(), section_id: Some(section.id.clone()),
             text: "Texto inventado para prueba".into(), color: "green".into(),
-            pinned: false, checklist: vec![], date: None, time: None, repeat: None,
+            pinned: false, checklist: vec![], date: None, time: None, repeat: None, images: None,
         }).unwrap();
 
         let (addr, server) = serve_once(vault.clone(), pc.clone(), pair.clone());
@@ -664,6 +791,52 @@ mod tests {
         let (addr, server) = serve_once(vault.clone(), pc.clone(), pair);
         assert!(!sync_as_client(addr, &vault, &phone).unwrap());
         assert!(matches!(server.join().unwrap().unwrap(), Served::Synced { changed: false }));
+    }
+
+    #[test]
+    fn las_imagenes_viajan_en_ambos_sentidos_y_por_tandas() {
+        use crate::model::{ImageRef, IMAGES_PER_NOTE};
+        let png = |n: usize| [b"\x89PNG\r\n\x1a\n".as_slice(), &n.to_le_bytes()].concat();
+        let add = |s: &Mutex<Store>, from: usize, count: usize| {
+            let s = s.lock().unwrap();
+            let id = s.create_note(None, None).unwrap().id;
+            let images: Vec<_> = (from..from + count)
+                .map(|n| ImageRef { id: s.put_image(&png(n)).unwrap(), w: 1, h: 1 })
+                .collect();
+            s.save_note(&NoteInput {
+                id, section_id: None, text: String::new(), color: "blue".into(), pinned: false, checklist: vec![],
+                date: None, time: None, repeat: None, images: Some(images),
+            }).unwrap();
+        };
+        assert!(IMAGES_PER_SESSION * 2 < IMAGES_PER_NOTE);
+        let vault = Vault::new("PC de prueba");
+        let pc = std::sync::Arc::new(store());
+        let phone = store();
+        add(&pc, 0, IMAGES_PER_SESSION + 3);
+        add(&phone, 100, IMAGES_PER_SESSION + 1);
+        let pair = std::sync::Arc::new(Mutex::new(None));
+
+        let (addr, h) = serve_once(vault.clone(), pc.clone(), pair.clone());
+        sync_as_client(addr, &vault, &phone).unwrap();
+        h.join().unwrap().unwrap();
+        let mut rounds = 0;
+        loop {
+            let (addr, h) = serve_once(vault.clone(), pc.clone(), pair.clone());
+            let r = sync_images_as_client(addr, &vault, &phone).unwrap();
+            h.join().unwrap().unwrap();
+            rounds += 1;
+            if !r.more { break; }
+        }
+        assert_eq!(rounds, 2);
+        for s in [&*pc, &phone] {
+            let (have, missing) = s.lock().unwrap().images_in_use().unwrap();
+            assert_eq!((have.len(), missing.len()), (IMAGES_PER_SESSION * 2 + 4, 0));
+        }
+
+        // Sin la llave no se entrega nada.
+        let (addr, h) = serve_once(vault, pc, pair);
+        assert!(sync_images_as_client(addr, &Vault::new("Otro"), &phone).is_err());
+        assert!(h.join().unwrap().is_err());
     }
 
     #[test]

@@ -2,6 +2,8 @@
 mod desktop;
 #[cfg(desktop)]
 mod edge;
+#[cfg(desktop)]
+mod float;
 mod model;
 mod reminders;
 mod replica;
@@ -99,6 +101,20 @@ fn clear_day_mark(state: State<AppState>, date: String) -> Result<()> {
     state.with(|s| s.clear_day_mark(&date))
 }
 
+/// Guarda una imagen (en base64, porque Android no admite cuerpos binarios) y devuelve su identificador.
+#[tauri::command(async)]
+fn add_image(state: State<AppState>, data: String) -> std::result::Result<String, String> {
+    use base64::Engine;
+    let bytes = base64::engine::general_purpose::STANDARD.decode(data).map_err(|_| "imagen no válida")?;
+    state.with(|s| s.put_image(&bytes)).map_err(|e| e.to_string())
+}
+
+/// Contenido de una imagen. Vacío si todavía no llega del otro dispositivo.
+#[tauri::command(async)]
+fn read_image(state: State<AppState>, id: String) -> Result<tauri::ipc::Response> {
+    Ok(tauri::ipc::Response::new(state.with(|s| s.image(&id))?.unwrap_or_default()))
+}
+
 /// Guarda el calendario exportado (.ics) en Descargas y lo muestra en el explorador.
 #[cfg(desktop)]
 #[tauri::command]
@@ -144,6 +160,13 @@ pub fn run() {
             api.prevent_close();
             let _ = w.hide();
         }
+        if float::is_float(w) {
+            match e {
+                WindowEvent::Moved(_) | WindowEvent::Resized(_) => float::track(w),
+                WindowEvent::CloseRequested { .. } => float::forget(w.app_handle(), w),
+                _ => {}
+            }
+        }
     });
 
     #[cfg(target_os = "android")]
@@ -158,6 +181,7 @@ pub fn run() {
         std::fs::create_dir_all(&dir)?;
         let store = Store::open(&dir.join("notes.db"))?;
         store.purge_trash(model::now_ms())?;
+        store.purge_images(model::now_ms())?;
         app.manage(AppState(Mutex::new(store)));
         sync_service::init(app.handle(), &dir);
         reminders::init(app.handle());
@@ -165,7 +189,9 @@ pub fn run() {
 
         #[cfg(desktop)]
         {
+            app.manage(float::Floats::load(&dir));
             desktop::setup(app.handle(), &dir)?;
+            float::restore(app.handle());
             update::serve(app.handle());
         }
         Ok(())
@@ -176,6 +202,8 @@ pub fn run() {
         edge::edge_set_expanded,
         edge::edge_activity,
         edge::show_main,
+        float::float_open,
+        float::float_close,
         export_calendar,
         desktop::set_autostart,
         settings::get_settings,
@@ -194,6 +222,8 @@ pub fn run() {
         trash_note,
         restore_note,
         delete_note_forever,
+        add_image,
+        read_image,
         list_day_marks,
         set_day_mark,
         clear_day_mark,
@@ -219,6 +249,8 @@ pub fn run() {
         trash_note,
         restore_note,
         delete_note_forever,
+        add_image,
+        read_image,
         list_day_marks,
         set_day_mark,
         clear_day_mark,

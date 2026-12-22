@@ -6,7 +6,7 @@ import { emit, listen } from "@tauri-apps/api/event";
  * y desde la sincronización con el otro dispositivo (origen "sync", lo emite el núcleo).
  */
 const EVENT = "notes-changed";
-type Origin = "main" | "edge";
+export type Origin = "main" | "edge" | `nota-${string}`;
 
 const isAndroid = /Android/i.test(navigator.userAgent);
 

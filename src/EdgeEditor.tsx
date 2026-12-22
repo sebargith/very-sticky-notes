@@ -1,81 +1,48 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { api, COLOR_NAMES, COLORS, joinText, splitText, type ChecklistItem, type Note, type Section } from "./api";
+import { useRef, useState, type ReactNode } from "react";
+import { api, COLOR_NAMES, COLORS, type Note, type Section } from "./api";
 import { Icon } from "./icons";
-import { notifyChanged } from "./sync";
+import { useImageInput } from "./images";
+import { ImageButton, NoteImages } from "./NoteImages";
+import { RichBody, type BodyHandle } from "./RichBody";
+import { notifyChanged, type Origin } from "./sync";
+import { useDraft } from "./useDraft";
 import { afterExit, EXIT_MS } from "./motion";
 import { WhenPicker } from "./WhenPicker";
 
 interface Props {
   note: Note;
+  /** Todas las notas, para enlazarlas. */
+  notes: Note[];
   sections: Section[];
-  /** Nombre de la pestaña a la que se vuelve. */
-  backLabel: string;
+  origin: Origin;
   autoFocus: boolean;
-  onBack: () => void;
+  /** Barra de arriba, distinta en el panel y en la nota suelta. */
+  bar: (actions: { note: Note; flush: () => Promise<void>; togglePin: () => void; trash: () => Promise<void> }) => ReactNode;
+  /** Sin fecha, sección ni colores: solo la nota. */
+  bare?: boolean;
   onSaved: (n: Note) => void;
   onTrashed: (id: string) => void;
-  onOpenBig: (id: string) => void;
+  onOpenNote: (id: string) => void;
+  /** El cuadro para elegir imágenes está abierto. */
+  onPicking?: (open: boolean) => void;
 }
 
-const SAVE_DELAY_MS = 400;
-
-/** Editor compacto para la pestaña del borde: lo esencial de una nota, guardado automático. */
-export function EdgeEditor({ note, sections, backLabel, autoFocus, onBack, onSaved, onTrashed, onOpenBig }: Props) {
-  const [draft, setDraft] = useState(note);
-  const draftRef = useRef(note);
-  const dirty = useRef(false);
-  const timer = useRef<number | undefined>(undefined);
-  const bodyRef = useRef<HTMLTextAreaElement>(null);
-  const [focusItem, setFocusItem] = useState<string | null>(null);
+/** Editor compacto del panel del borde y de las notas sueltas, con guardado automático. */
+export function EdgeEditor({ note, notes, sections, origin, autoFocus, bar, bare, onSaved, onTrashed, onOpenNote, onPicking }: Props) {
+  const [error, setError] = useState<string | null>(null);
+  const d = useDraft(
+    note,
+    (n) => {
+      setError(null);
+      onSaved(n);
+      notifyChanged(origin);
+    },
+    (e) => setError(String(e)),
+  );
+  const { draft, change, flush } = d;
+  const bodyRef = useRef<BodyHandle>(null);
   const [leaving, setLeaving] = useState(false);
-  const [title, body] = splitText(draft.text);
-
-  const flush = useCallback(async () => {
-    window.clearTimeout(timer.current);
-    if (!dirty.current) return;
-    dirty.current = false;
-    try {
-      onSaved(await api.saveNote(draftRef.current));
-      notifyChanged("edge");
-    } catch {
-      dirty.current = true;
-    }
-  }, [onSaved]);
-
-  useEffect(() => () => void flush(), [flush]);
-
-  // Si la otra ventana cambió esta nota y aquí no hay cambios pendientes, se adopta la versión nueva.
-  useEffect(() => {
-    if (dirty.current || note.updatedAt === draftRef.current.updatedAt) return;
-    draftRef.current = note;
-    setDraft(note);
-  }, [note]);
-
-  useLayoutEffect(() => {
-    const el = bodyRef.current;
-    if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${el.scrollHeight}px`;
-  }, [body]);
-
-  const change = (patch: Partial<Note>, now = false) => {
-    const next = { ...draftRef.current, ...patch };
-    draftRef.current = next;
-    setDraft(next);
-    dirty.current = true;
-    window.clearTimeout(timer.current);
-    if (now) void flush();
-    else timer.current = window.setTimeout(() => void flush(), SAVE_DELAY_MS);
-  };
-
-  const setItems = (checklist: ChecklistItem[]) => change({ checklist });
-  const addItem = () => {
-    const item = { id: crypto.randomUUID(), text: "", done: false };
-    setFocusItem(item.id);
-    setItems([...draftRef.current.checklist, item]);
-  };
-  const updateItem = (id: string, patch: Partial<ChecklistItem>) =>
-    setItems(draftRef.current.checklist.map((i) => (i.id === id ? { ...i, ...patch } : i)));
+  const dropping = useImageInput((files) => void d.addImages(files));
 
   const trash = async () => {
     await flush();
@@ -83,7 +50,7 @@ export function EdgeEditor({ note, sections, backLabel, autoFocus, onBack, onSav
     await afterExit(EXIT_MS.leave);
     try {
       await api.trashNote(note.id);
-      notifyChanged("edge");
+      notifyChanged(origin);
       onTrashed(note.id);
     } catch {
       // Se puede reintentar.
@@ -92,43 +59,27 @@ export function EdgeEditor({ note, sections, backLabel, autoFocus, onBack, onSav
   };
 
   return (
-    <div className={`ee c-${draft.color}${leaving ? " leaving" : ""}`}>
-      <div className="ee-bar">
-        <button className="back" onClick={() => void flush().then(onBack)} title="Volver a la lista">
-          {Icon.back}
-          {backLabel}
-        </button>
-        <span className="sp" />
-        <button
-          className={`iconbtn${draft.pinned ? " on" : ""}`}
-          onClick={() => change({ pinned: !draft.pinned }, true)}
-          title={draft.pinned ? "Fijada. Clic para soltarla" : "Fijar arriba"}
-        >
-          {Icon.pin(draft.pinned)}
-        </button>
-        <button
-          className="iconbtn"
-          onClick={() => void flush().then(() => onOpenBig(note.id))}
-          title="Abrir en la ventana grande"
-        >
-          {Icon.open}
-        </button>
-        <button className="iconbtn danger" onClick={() => void trash()} title="Mandar a la papelera">
-          {Icon.trash}
-        </button>
-      </div>
+    <div className={`ee c-${draft.color}${leaving ? " leaving" : ""}${dropping ? " dropping" : ""}`}>
+      {bar({ note: draft, flush, togglePin: () => change({ pinned: !draft.pinned }, true), trash })}
 
-      <div className="ee-when">
-        <WhenPicker note={draft} onChange={(patch) => change(patch, true)} />
-      </div>
+      {!bare && (
+        <div className="ee-when">
+          <WhenPicker note={draft} onChange={(patch) => change(patch, true)} />
+        </div>
+      )}
+      {error && (
+        <p className="ee-error" role="alert">
+          {error}
+        </p>
+      )}
 
       <div className="paper">
         <input
           className="ee-title"
-          value={title}
+          value={d.title}
           placeholder="Título"
           autoFocus={autoFocus}
-          onChange={(e) => change({ text: joinText(e.target.value, body) })}
+          onChange={(e) => d.setTitle(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
               e.preventDefault();
@@ -136,45 +87,63 @@ export function EdgeEditor({ note, sections, backLabel, autoFocus, onBack, onSav
             }
           }}
         />
-        <textarea
+        <RichBody
           ref={bodyRef}
           className="ee-body"
-          value={body}
-          placeholder="Escribe aquí…"
-          onChange={(e) => change({ text: joinText(title, e.target.value) })}
+          value={d.body}
+          notes={notes}
+          noteId={note.id}
+          onChange={d.setBody}
+          onOpenNote={(id) => void flush().then(() => onOpenNote(id))}
         />
+        <NoteImages images={draft.images} onChange={(images) => change({ images }, true)} />
 
         {draft.checklist.length > 0 && (
           <ul className="checklist ee-list">
             {draft.checklist.map((item) => (
               <li key={item.id} className={item.done ? "done" : undefined}>
-                <input type="checkbox" checked={item.done} onChange={(e) => updateItem(item.id, { done: e.target.checked })} />
+                <input type="checkbox" checked={item.done} onChange={(e) => d.updateItem(item.id, { done: e.target.checked })} />
                 <input
                   className="txt"
                   value={item.text}
                   placeholder="Ítem"
-                  autoFocus={item.id === focusItem}
-                  onChange={(e) => updateItem(item.id, { text: e.target.value })}
+                  autoFocus={item.id === d.focusItem}
+                  onChange={(e) => d.updateItem(item.id, { text: e.target.value })}
                   onKeyDown={(e) => {
                     if (e.key === "Enter") {
                       e.preventDefault();
-                      addItem();
+                      d.addItem();
                     }
                   }}
                 />
-                <button className="x" title="Quitar ítem" aria-label="Quitar ítem" onClick={() => setItems(draftRef.current.checklist.filter((i) => i.id !== item.id))}>
+                <button className="x" title="Quitar ítem" aria-label="Quitar ítem" onClick={() => d.removeItem(item.id)}>
                   {Icon.close}
                 </button>
               </li>
             ))}
           </ul>
         )}
-        <button className="ee-add" onClick={addItem}>
-          {Icon.list}
-          Ítem de lista
-        </button>
+        <div className="ee-adds">
+          <button className="ee-add" onClick={d.addItem} title="Agregar un ítem de lista">
+            {Icon.list}
+            Lista
+          </button>
+          <ImageButton className="ee-add" onFiles={(files) => void d.addImages(files)} onPicking={onPicking}>
+            {Icon.image}
+            Imagen
+          </ImageButton>
+          <button className="ee-add" onMouseDown={(e) => e.preventDefault()} onClick={() => bodyRef.current?.bold()} title="Negrita (Ctrl+B)">
+            {Icon.bold}
+            Negrita
+          </button>
+          <button className="ee-add" onMouseDown={(e) => e.preventDefault()} onClick={() => bodyRef.current?.link()} title="Enlazar otra nota (o escribe [[ )">
+            {Icon.link}
+            Enlace
+          </button>
+        </div>
       </div>
 
+      {!bare && (
       <div className="ee-foot">
         <select
           value={draft.sectionId ?? ""}
@@ -199,6 +168,7 @@ export function EdgeEditor({ note, sections, backLabel, autoFocus, onBack, onSav
           ))}
         </span>
       </div>
+      )}
     </div>
   );
 }

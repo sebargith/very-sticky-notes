@@ -11,7 +11,8 @@
 //! `sections` → `{id}` → { name, position, createdAt, updatedAt }
 //! `days` → `{AAAA-MM-DD}` → { color, label, updatedAt }
 //!
-//! Las notas también guardan `date`, `time` y `repeat` (calendario). Una versión anterior de la
+//! Las notas también guardan `date`, `time` y `repeat` (calendario) e `images` →
+//! `{sha256}` → { w, h, order }; el contenido de las imágenes viaja aparte. Una versión anterior de la
 //! app no conoce esos campos y no los toca, así que sobreviven aunque edite la nota.
 
 use std::collections::HashMap;
@@ -19,7 +20,7 @@ use std::collections::HashMap;
 use loro::{ExportMode, LoroDoc, LoroMap, LoroValue, UpdateOptions, VersionVector};
 use serde::Deserialize;
 
-use crate::model::{ChecklistItem, DayMark, Note, Section};
+use crate::model::{ChecklistItem, DayMark, ImageRef, Note, Section};
 
 pub struct Replica {
     doc: LoroDoc,
@@ -129,6 +130,22 @@ impl Replica {
             set_if_changed(&im, "done", LoroValue::from(it.done))?;
             set_if_changed(&im, "order", LoroValue::from(order as i64))?;
         }
+
+        // Una nota sin imágenes no agrega nada al documento.
+        if !n.images.is_empty() || m.get("images").is_some() {
+            let images = m.ensure_mergeable_map("images").map_err(err)?;
+            for key in images.keys().map(|k| k.to_string()).collect::<Vec<_>>() {
+                if !n.images.iter().any(|i| i.id == key) {
+                    images.delete(&key).map_err(err)?;
+                }
+            }
+            for (order, i) in n.images.iter().enumerate() {
+                let im = images.ensure_mergeable_map(&i.id).map_err(err)?;
+                set_if_changed(&im, "w", LoroValue::from(i.w as i64))?;
+                set_if_changed(&im, "h", LoroValue::from(i.h as i64))?;
+                set_if_changed(&im, "order", LoroValue::from(order as i64))?;
+            }
+        }
         self.doc.commit();
         Ok(())
     }
@@ -188,6 +205,12 @@ impl Replica {
             order: Option<i64>,
         }
         #[derive(Deserialize)]
+        struct Img {
+            w: Option<u32>,
+            h: Option<u32>,
+            order: Option<i64>,
+        }
+        #[derive(Deserialize)]
         #[serde(rename_all = "camelCase")]
         struct N {
             text: Option<String>,
@@ -201,6 +224,7 @@ impl Replica {
             date: Option<String>,
             time: Option<String>,
             repeat: Option<String>,
+            images: Option<HashMap<String, Img>>,
         }
         let all: HashMap<String, N> = self.read("notes")?;
         Ok(all
@@ -218,6 +242,16 @@ impl Replica {
                     })
                     .collect();
                 items.sort_by(|a, b| (a.0, &a.1.id).cmp(&(b.0, &b.1.id)));
+                let mut images: Vec<(i64, ImageRef)> = n
+                    .images
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter(|(id, _)| crate::model::is_image_id(id))
+                    .map(|(id, i)| {
+                        (i.order.unwrap_or(i64::MAX), ImageRef { id, w: i.w.unwrap_or(0), h: i.h.unwrap_or(0) })
+                    })
+                    .collect();
+                images.sort_by(|a, b| (a.0, &a.1.id).cmp(&(b.0, &b.1.id)));
                 Note {
                     id,
                     section_id: n.section_id,
@@ -231,6 +265,7 @@ impl Replica {
                     date: n.date,
                     time: n.time,
                     repeat: n.repeat,
+                    images: images.into_iter().map(|(_, i)| i).collect(),
                 }
             })
             .collect())
@@ -295,6 +330,7 @@ mod tests {
             date: None,
             time: None,
             repeat: None,
+            images: vec![],
         }
     }
 
@@ -383,6 +419,24 @@ mod tests {
         sync(&pc, &cel);
         assert!(pc.days().unwrap().is_empty());
         assert_eq!(pc.notes().unwrap()[0].date, None);
+    }
+
+    #[test]
+    fn imagenes_de_ambos_lados_se_suman_y_se_pueden_quitar() {
+        let image = |c: char| ImageRef { id: c.to_string().repeat(64), w: 10, h: 20 };
+        let pc = Replica::new(1).unwrap();
+        let cel = Replica::new(2).unwrap();
+        let base = note("n", "Fotos");
+        pc.put_note(&base).unwrap();
+        sync(&pc, &cel);
+        pc.put_note(&Note { images: vec![image('a')], ..base.clone() }).unwrap();
+        cel.put_note(&Note { images: vec![image('b')], ..base.clone() }).unwrap();
+        sync(&pc, &cel);
+        assert_eq!(pc.notes().unwrap()[0].images, vec![image('a'), image('b')]);
+        assert_eq!(pc.notes().unwrap(), cel.notes().unwrap());
+        cel.put_note(&Note { images: vec![image('b')], ..base }).unwrap();
+        sync(&pc, &cel);
+        assert_eq!(pc.notes().unwrap()[0].images, vec![image('b')]);
     }
 
     #[test]

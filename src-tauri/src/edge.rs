@@ -224,6 +224,7 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
     std::thread::spawn(move || loop {
         std::thread::sleep(std::time::Duration::from_millis(700));
         watch(&handle);
+        handle.state::<crate::float::Floats>().flush();
     });
     Ok(())
 }
@@ -250,6 +251,7 @@ fn watch(app: &AppHandle) {
     if fullscreen != st.fullscreen_hidden.load(Ordering::Relaxed) && !st.expanded.load(Ordering::Relaxed) {
         st.fullscreen_hidden.store(fullscreen, Ordering::Relaxed);
         apply_visibility(app);
+        crate::float::set_hidden(app, fullscreen, monitor);
     }
 }
 

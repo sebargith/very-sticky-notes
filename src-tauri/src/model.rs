@@ -27,6 +27,38 @@ pub struct ChecklistItem {
     pub done: bool,
 }
 
+/// Imagen de una nota. El contenido vive aparte (tabla `images`), identificado por su SHA-256.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ImageRef {
+    pub id: String,
+    /// Tamaño en píxeles, para reservar su lugar antes de cargarla.
+    pub w: u32,
+    pub h: u32,
+}
+
+/// Imágenes por nota y tamaño máximo de cada una.
+pub const IMAGES_PER_NOTE: usize = 40;
+pub const IMAGE_MAX_BYTES: usize = 12 * 1024 * 1024;
+
+pub fn is_image_id(s: &str) -> bool {
+    s.len() == 64 && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+/// Tipo de imagen según sus primeros bytes. Solo formatos de mapa de bits.
+pub fn image_mime(b: &[u8]) -> Option<&'static str> {
+    if b.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("image/png")
+    } else if b.starts_with(&[0xff, 0xd8, 0xff]) {
+        Some("image/jpeg")
+    } else if b.starts_with(b"GIF8") {
+        Some("image/gif")
+    } else if b.len() > 12 && b.starts_with(b"RIFF") && &b[8..12] == b"WEBP" {
+        Some("image/webp")
+    } else {
+        None
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Note {
@@ -46,6 +78,7 @@ pub struct Note {
     pub time: Option<String>,
     /// Repetición a partir de la fecha: `weekly`, `monthly` o `yearly`. Solo si hay fecha.
     pub repeat: Option<String>,
+    pub images: Vec<ImageRef>,
 }
 
 /// Campos editables de una nota, tal como los envía la interfaz.
@@ -64,6 +97,9 @@ pub struct NoteInput {
     pub time: Option<String>,
     #[serde(default)]
     pub repeat: Option<String>,
+    /// Sin este campo, las imágenes de la nota no se tocan.
+    #[serde(default)]
+    pub images: Option<Vec<ImageRef>>,
 }
 
 /// Repeticiones permitidas para una nota con fecha.

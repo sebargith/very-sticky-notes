@@ -2,9 +2,12 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { noteTitle, splitText, type Note, type Section } from "./api";
 import { todayKey, whenLabel } from "./dates";
 import { Icon } from "./icons";
+import { CardImage } from "./NoteImages";
+import { plain } from "./richText";
 
 /** Acciones sin abrir la nota (solo en la pestaña del PC, donde hay mouse). */
 export interface QuickActions {
+  onFloat: (note: Note) => void;
   onPin: (note: Note) => void;
   onTrash: (note: Note) => void;
   onToggleItem: (note: Note, itemId: string) => void;
@@ -34,7 +37,7 @@ function Card({ note, index, section, today, onOpen, quick }: {
   const timers = useRef<number[]>([]);
   useEffect(() => () => timers.current.forEach((t) => window.clearTimeout(t)), []);
 
-  const body = splitText(note.text)[1].trim();
+  const body = plain(splitText(note.text)[1]).trim();
   const done = note.checklist.filter((item) => item.done).length;
   const when = whenLabel(note, today);
   const items = quick ? note.checklist.filter((i) => !i.done || ticked.includes(i.id)).slice(0, ITEMS_SHOWN) : [];
@@ -49,6 +52,7 @@ function Card({ note, index, section, today, onOpen, quick }: {
     <div className={`sticky c-${note.color}${items.length ? " with-items" : ""}`} style={{ "--i": index } as CSSProperties}>
       {/* El botón cubre la ficha entera; las acciones van encima. */}
       <button className="sticky-open" onClick={onOpen} title="Editar nota" aria-label={`Editar ${noteTitle(note)}`} />
+      {note.images.length > 0 && <CardImage images={note.images} />}
       <b>{noteTitle(note)}</b>
       {body && <p>{body}</p>}
       {items.length > 0 && (
@@ -69,6 +73,9 @@ function Card({ note, index, section, today, onOpen, quick }: {
       </small>
       {quick && (
         <span className="quick">
+          <button onClick={() => quick.onFloat(note)} title="Dejar en el escritorio, siempre a la vista" aria-label="Dejar en el escritorio">
+            {Icon.float}
+          </button>
           <button onClick={() => quick.onPin(note)} title={note.pinned ? "Soltar" : "Fijar arriba"} aria-label={note.pinned ? "Soltar" : "Fijar arriba"}>
             {Icon.pin(note.pinned)}
           </button>

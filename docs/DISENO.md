@@ -33,6 +33,7 @@ Límites aceptados: el sistema operativo (Windows y Android) ve las notas descif
 - Ícono en la bandeja del sistema, inicio automático con Windows y buscador `Ctrl+K`.
 - **Inicio con Windows:** la versión instalada se activa sola la primera vez y se puede quitar desde la bandeja («Iniciar con Windows») o desde Ajustes; si se quita, no vuelve a activarse. Al iniciar con la sesión arranca discreta: solo la bandeja y la pestaña del borde, sin abrir la ventana. Una sola instancia: abrirla de nuevo muestra la ventana que ya está corriendo.
 - **Ajustes** (engranaje, `Ctrl+,` o bandeja): inicio con Windows, abrir siempre minimizada, posición, tamaño, forma de desplegar, vista inicial y número de la pestaña, ocultar en pantalla completa, tema claro, oscuro o del sistema, avisos y atajo global. Son de cada dispositivo: se guardan en `ajustes.json`, no se sincronizan y no contienen notas. En Android solo aparecen tema y avisos.
+- **Notas sueltas en el escritorio:** cualquier nota se puede sacar del panel a su propia ventana, siempre encima, que se mueve por la franja de color y cambia de tamaño. Las herramientas solo aparecen al usarla. Al reiniciar vuelven a su sitio: `flotantes.json` guarda identificadores y posiciones, nunca contenido. Se esconden con la pantalla completa de su monitor. Cerrarla no borra la nota.
 - **Clima** (si se activa en Ajustes): temperatura actual junto a la fecha en la pestaña y, en el calendario, el pronóstico de 7 días. Una consulta por hora entre las dos ventanas; sin internet muestra el último dato con su hora y, pasadas 24 h, lo oculta de la pestaña.
 - Plugins de Tauri útiles: `global-shortcut`, `autostart`, `positioner`, `window-state`. Llamadas a Win32 con el crate `windows`.
 
@@ -92,6 +93,15 @@ Límites aceptados: el sistema operativo (Windows y Android) ve las notas descif
 - **Copiar y pegar entre días:** el botón de copiar de una nota (o Ctrl+C sobre ella) la deja lista para pegarla en uno o varios días: botón «Pegar» en cada casilla, «Pegar en este día» en el panel o Ctrl+V; Esc suelta la copia. Arrastrar con Ctrl (o Alt) copia en vez de mover. La copia lleva texto, color, sección y hora, con la lista sin marcar y sin repetición. No pasa por el portapapeles del sistema, para que el texto no salga de la app (Windows puede sincronizar ese portapapeles en la nube).
 - **Exportar .ics** (PC): las notas con fecha y los días marcados, con horas sin zona horaria y reglas de repetición equivalentes; se guarda en Descargas.
 
+### Texto con formato y enlaces
+- La nota se guarda como texto simple con marcas ligeras: `**negrita**`, `*cursiva*`, `- ` para viñetas y direcciones web. Se ve con formato al leer y con las marcas al editar, así la fusión letra a letra no cambia y una versión anterior muestra el mismo texto.
+- **Enlaces entre notas:** al escribir `[[` aparece un buscador de notas. Se guarda `[[Título|final del identificador]]`, de modo que el enlace sigue funcionando si la otra nota cambia de título.
+
+### Imágenes
+- Se pegan (Ctrl+V), se arrastran o se eligen de un archivo. Antes de guardarse se reducen a 2000 px como máximo y se vuelven a codificar, lo que quita la ubicación y demás metadatos de la foto; los PNG pequeños y los GIF se guardan tal cual.
+- Cada imagen se guarda una vez en SQLite, identificada por su SHA-256; la nota solo lleva la referencia, su tamaño y su orden. Las que ya no usa ninguna nota se borran al abrir la app, pasado un día.
+- **Sincronización:** viajan después de las notas, por una conexión cifrada aparte y por tandas. Al recibirlas se comprueba su huella. Una versión anterior sigue sincronizando las notas y no pierde las referencias.
+
 ### Movimiento e íconos
 - Lenguaje de papel: las fichas **se posan** una tras otra (una leve inclinación que se asienta), una nota que va a la papelera **se despega**, la raya de color del título **se dibuja** y el tachado de la lista corre sobre el texto.
 - Las pestañas activas llevan una pastilla que **se desliza** entre ellas; el mes del calendario entra por el lado hacia el que se avanza; el panel del borde sube desde su esquina y baja antes de plegarse; en él, la nota entra desde la derecha y la lista vuelve desde la izquierda.
@@ -107,7 +117,7 @@ Límites aceptados: el sistema operativo (Windows y Android) ve las notas descif
 Sin servidor no hay un lugar donde los cambios esperen: dos dispositivos solo se sincronizan cuando están en línea al mismo tiempo.
 
 ## 5. Funcionalidades futuras (todas locales)
-Notas de voz (whisper.cpp), OCR (Tesseract), IA local (Ollama) para clasificar en secciones, extraer tareas y resumir, vista kanban, importar .ics, aviso configurable antes de la hora, fechas en lenguaje natural ("mañana a las 9"), Markdown y enlaces entre notas.
+Notas de voz (whisper.cpp), OCR (Tesseract), IA local (Ollama) para clasificar en secciones, extraer tareas y resumir, vista kanban, importar .ics, aviso configurable antes de la hora, fechas en lenguaje natural ("mañana a las 9").
 
 Descartado por privacidad: integración con Google Calendar, bot de Telegram, IA en la nube, compartir con otras personas.
 

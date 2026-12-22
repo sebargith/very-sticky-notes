@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { Repeat } from "./dates";
+import { plain } from "./richText";
 
 export const COLORS = ["yellow", "pink", "blue", "green", "orange", "purple"] as const;
 export type Color = (typeof COLORS)[number];
@@ -24,7 +25,7 @@ export function joinText(title: string, body: string): string {
 }
 
 export function noteTitle(n: Note): string {
-  return splitText(n.text)[0].trim() || "Nota sin título";
+  return plain(splitText(n.text)[0]).trim() || "Nota sin título";
 }
 
 /** Mismo orden que el núcleo: fijadas primero y luego las más nuevas. */
@@ -54,6 +55,13 @@ export interface ChecklistItem {
   done: boolean;
 }
 
+/** Imagen de una nota: su contenido se pide aparte (`images.ts`). */
+export interface ImageRef {
+  id: string;
+  w: number;
+  h: number;
+}
+
 export interface Note {
   id: string;
   sectionId: string | null;
@@ -69,6 +77,7 @@ export interface Note {
   /** `HH:MM`, solo con fecha. */
   time: string | null;
   repeat: Repeat | null;
+  images: ImageRef[];
 }
 
 /** Día marcado en el calendario. */
@@ -106,6 +115,7 @@ export const api = {
         date: n.date ?? null,
         time: n.date ? (n.time ?? null) : null,
         repeat: n.date ? (n.repeat ?? null) : null,
+        images: n.images,
       },
     }),
   trashNote: (id: string) => invoke<void>("trash_note", { id }),

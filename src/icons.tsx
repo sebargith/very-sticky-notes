@@ -324,6 +324,23 @@ export const Icon = {
       <path d="M6.75 6.1v3.8L9.9 8z" fill="currentColor" fillOpacity={0.35} />
     </>,
   ),
+  bold: svg("bold", <path d="M5 3h3.75a2.4 2.4 0 010 4.9H5zM5 7.9h4.4a2.55 2.55 0 010 5.1H5z" />),
+  link: svg(
+    "link",
+    <>
+      <path d="M6.75 9.25a2.6 2.6 0 003.7 0l2.2-2.2a2.6 2.6 0 00-3.7-3.7l-.9.9" />
+      <path d="M9.25 6.75a2.6 2.6 0 00-3.7 0l-2.2 2.2a2.6 2.6 0 003.7 3.7l.9-.9" />
+    </>,
+  ),
+  /** Una nota que sale de la ventana. */
+  float: svg(
+    "float",
+    <>
+      <path d="M7 3H3a.75.75 0 00-.75.75v8.5c0 .4.35.75.75.75h8.5c.4 0 .75-.35.75-.75V9.5" />
+      <path d="M8.75 2.25h5v3.5l-1.5 1.5h-3.5z" {...tone} />
+      <path d="M8.75 2.25h5v3.5l-1.5 1.5h-3.5z" />
+    </>,
+  ),
   /** Esquema: nodos unidos. */
   diagram: svg(
     "diagram",

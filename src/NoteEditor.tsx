@@ -1,20 +1,19 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import {
-  api,
-  COLOR_NAMES,
-  COLORS,
-  joinText,
-  splitText,
-  type ChecklistItem,
-  type Note,
-  type Section,
-} from "./api";
+import { useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { api, COLOR_NAMES, COLORS, type Note, type Section } from "./api";
 import { Icon } from "./icons";
 import { afterExit, EXIT_MS } from "./motion";
+import { ImageButton, NoteImages } from "./NoteImages";
+import { RichBody, type BodyHandle } from "./RichBody";
+import { useImageInput } from "./images";
+import { isAndroid } from "./UpdateBanner";
+import { useDraft } from "./useDraft";
 import { WhenPicker } from "./WhenPicker";
 
 interface Props {
   note: Note;
+  /** Todas las notas, para enlazarlas. */
+  notes: Note[];
   sections: Section[];
   position: number;
   total: number;
@@ -22,75 +21,24 @@ interface Props {
   onSaved: (n: Note) => void;
   onTrashed: (id: string) => void;
   onError: (e: unknown) => void;
+  onOpenNote: (id: string) => void;
 }
 
-const SAVE_DELAY_MS = 400;
 const dateFmt = new Intl.DateTimeFormat("es", { day: "numeric", month: "short", year: "numeric" });
 
 /** Editor de una nota a pantalla completa. El borrador local manda mientras está abierto. */
-export function NoteEditor({ note, sections, position, total, autoFocus, onSaved, onTrashed, onError }: Props) {
-  const [draft, setDraft] = useState(note);
-  const draftRef = useRef(note);
-  const dirty = useRef(false);
-  const timer = useRef<number | undefined>(undefined);
-  const bodyRef = useRef<HTMLTextAreaElement>(null);
-  const [focusItem, setFocusItem] = useState<string | null>(null);
+export function NoteEditor({ note, notes, sections, position, total, autoFocus, onSaved, onTrashed, onError, onOpenNote }: Props) {
+  const d = useDraft(note, onSaved, onError);
+  const { draft, change, flush } = d;
+  const bodyRef = useRef<BodyHandle>(null);
   const [leaving, setLeaving] = useState(false);
-  const [title, body] = splitText(draft.text);
-
-  const flush = useCallback(async () => {
-    window.clearTimeout(timer.current);
-    if (!dirty.current) return;
-    dirty.current = false;
-    try {
-      onSaved(await api.saveNote(draftRef.current));
-    } catch (e) {
-      dirty.current = true;
-      onError(e);
-    }
-  }, [onSaved, onError]);
-
-  useEffect(() => () => void flush(), [flush]);
-
-  // Si la otra ventana cambió esta nota y aquí no hay cambios pendientes, se adopta la versión nueva.
-  useEffect(() => {
-    if (dirty.current || note.updatedAt === draftRef.current.updatedAt) return;
-    draftRef.current = note;
-    setDraft(note);
-  }, [note]);
-
-  // El cuerpo crece con el texto, como un documento.
-  useLayoutEffect(() => {
-    const el = bodyRef.current;
-    if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${el.scrollHeight}px`;
-  }, [body]);
-
-  const change = (patch: Partial<Note>, now = false) => {
-    const next = { ...draftRef.current, ...patch };
-    draftRef.current = next;
-    setDraft(next);
-    dirty.current = true;
-    window.clearTimeout(timer.current);
-    if (now) void flush();
-    else timer.current = window.setTimeout(() => void flush(), SAVE_DELAY_MS);
-  };
-
-  const setItems = (checklist: ChecklistItem[]) => change({ checklist });
-  const addItem = () => {
-    const item = { id: crypto.randomUUID(), text: "", done: false };
-    setFocusItem(item.id);
-    setItems([...draftRef.current.checklist, item]);
-  };
-  const updateItem = (id: string, patch: Partial<ChecklistItem>) =>
-    setItems(draftRef.current.checklist.map((i) => (i.id === id ? { ...i, ...patch } : i)));
+  const dropping = useImageInput((files) => void d.addImages(files));
 
   const done = draft.checklist.filter((i) => i.done).length;
 
   return (
     <>
-      <div className={`doc c-${draft.color}${leaving ? " leaving" : ""}`}>
+      <div className={`doc c-${draft.color}${leaving ? " leaving" : ""}${dropping ? " dropping" : ""}`}>
         <div className="crumbs">
           <label className="chip cs">
             <select
@@ -130,6 +78,16 @@ export function NoteEditor({ note, sections, position, total, autoFocus, onSaved
           <span className={`chip cs when-chip${draft.date ? " set" : ""}`}>
             <WhenPicker note={draft} onChange={(patch) => change(patch, true)} />
           </span>
+          {!isAndroid && (
+            <button
+              className="chip cs"
+              onClick={() => void flush().then(() => invoke("float_open", { id: note.id })).catch(onError)}
+              title="Dejar esta nota siempre a la vista, en su propia ventana"
+            >
+              {Icon.float}
+              Al escritorio
+            </button>
+          )}
           <span className="chip cs">creada el {dateFmt.format(draft.createdAt)}</span>
           <span className="nav">
             <kbd className="cs">Alt K</kbd> {position} de {total} <kbd className="cs">Alt J</kbd>
@@ -138,10 +96,10 @@ export function NoteEditor({ note, sections, position, total, autoFocus, onSaved
 
         <input
           className="title"
-          value={title}
+          value={d.title}
           placeholder="Título"
           autoFocus={autoFocus}
-          onChange={(e) => change({ text: joinText(e.target.value.replace(/\n/g, " "), body) })}
+          onChange={(e) => d.setTitle(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
               e.preventDefault();
@@ -151,14 +109,17 @@ export function NoteEditor({ note, sections, position, total, autoFocus, onSaved
           onBlur={() => void flush()}
         />
         <div className="rule" />
-        <textarea
+        <RichBody
           ref={bodyRef}
           className="body"
-          value={body}
-          placeholder="Escribe aquí…"
-          onChange={(e) => change({ text: joinText(title, e.target.value) })}
+          value={d.body}
+          notes={notes}
+          noteId={note.id}
+          onChange={d.setBody}
           onBlur={() => void flush()}
+          onOpenNote={onOpenNote}
         />
+        <NoteImages images={draft.images} onChange={(images) => change({ images }, true)} />
 
         {draft.checklist.length > 0 && (
           <div className="blk hs">
@@ -175,19 +136,19 @@ export function NoteEditor({ note, sections, position, total, autoFocus, onSaved
                     <input
                       type="checkbox"
                       checked={item.done}
-                      onChange={(e) => updateItem(item.id, { done: e.target.checked })}
+                      onChange={(e) => d.updateItem(item.id, { done: e.target.checked })}
                     />
                     <input
                       className="txt"
                       value={item.text}
                       placeholder="Ítem"
-                      autoFocus={item.id === focusItem}
-                      onChange={(e) => updateItem(item.id, { text: e.target.value })}
+                      autoFocus={item.id === d.focusItem}
+                      onChange={(e) => d.updateItem(item.id, { text: e.target.value })}
                       onBlur={() => void flush()}
                       onKeyDown={(e) => {
                         if (e.key === "Enter") {
                           e.preventDefault();
-                          addItem();
+                          d.addItem();
                         }
                       }}
                     />
@@ -195,7 +156,7 @@ export function NoteEditor({ note, sections, position, total, autoFocus, onSaved
                       className="x"
                       title="Quitar ítem"
                       aria-label="Quitar ítem"
-                      onClick={() => setItems(draftRef.current.checklist.filter((i) => i.id !== item.id))}
+                      onClick={() => d.removeItem(item.id)}
                     >
                       {Icon.close}
                     </button>
@@ -209,21 +170,31 @@ export function NoteEditor({ note, sections, position, total, autoFocus, onSaved
 
       <div className="ins">
         <span>Insertar</span>
-        <button className="chip cs" onClick={addItem}>
+        <button className="chip cs" onClick={d.addItem}>
           {Icon.list}
           Lista
         </button>
+        <ImageButton className="chip cs" onFiles={(files) => void d.addImages(files)}>
+          {Icon.image}
+          Imagen
+        </ImageButton>
+        <button className="chip cs" onMouseDown={(e) => e.preventDefault()} onClick={() => bodyRef.current?.bold()} title="Negrita (Ctrl+B)">
+          {Icon.bold}
+          Negrita
+        </button>
+        <button className="chip cs" onMouseDown={(e) => e.preventDefault()} onClick={() => bodyRef.current?.link()} title="Enlazar otra nota (o escribe [[ )">
+          {Icon.link}
+          Enlace
+        </button>
         {(
           [
-            ["Imagen", Icon.image],
             ["Video", Icon.video],
             ["Esquema", Icon.diagram],
             ["Archivo", Icon.clip],
           ] as const
         ).map(([t, icon]) => (
-          <button key={t} className="chip cs" disabled title="Próximamente: adjuntos guardados y cifrados en el dispositivo">
+          <button key={t} className="chip cs" disabled aria-label={t} title={`${t}: próximamente`}>
             {icon}
-            {t}
           </button>
         ))}
         <span className="sp" />

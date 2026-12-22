@@ -90,6 +90,8 @@ fn create_edge_window(app: &AppHandle) -> tauri::Result<()> {
         .always_on_top(true)
         .skip_taskbar(true)
         .resizable(false)
+        // Sin esto, Windows no deja arrastrar notas ni imágenes dentro de la página.
+        .disable_drag_drop_handler()
         .focused(false)
         .visible(false)
         .build()?;
@@ -122,7 +124,10 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
                 let on = autostart_enabled(app).unwrap_or(false);
                 let _ = set_autostart(app.clone(), !on);
             }
-            "quit" => app.exit(0),
+            "quit" => {
+                app.state::<crate::float::Floats>().flush();
+                app.exit(0)
+            }
             _ => {}
         })
         .on_tray_icon_event(|tray, e| {

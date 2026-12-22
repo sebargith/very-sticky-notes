@@ -471,7 +471,7 @@ button:hover .ico-calendar .days circle:nth-child(2) {
 /* Nota abierta: el título aparece, la raya de color se dibuja y el texto llega después. */
 .doc .crumbs,
 .doc .title,
-.doc .body,
+.doc .body-edit,
 .doc .blk {
   animation: vsn-rise var(--d-3) var(--ease-out) backwards;
 }
@@ -486,7 +486,7 @@ button:hover .ico-calendar .days circle:nth-child(2) {
   transition: background var(--d-3);
 }
 
-.doc .body {
+.doc .body-edit {
   animation-delay: 110ms;
 }
 

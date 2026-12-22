@@ -8,10 +8,11 @@ use std::collections::HashSet;
 use std::path::Path;
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
+use sha2::{Digest, Sha256};
 
 use crate::model::{
-    DEFAULT_COLOR, DayMark, Note, NoteInput, Scope, Section, TRASH_RETENTION_DAYS, is_valid_color,
-    is_valid_date, is_valid_repeat, is_valid_time, new_id, normalize_when, now_ms,
+    DEFAULT_COLOR, DayMark, IMAGE_MAX_BYTES, IMAGES_PER_NOTE, ImageRef, Note, NoteInput, Scope, Section,
+    TRASH_RETENTION_DAYS, image_mime, is_image_id, is_valid_color, is_valid_date, is_valid_repeat, is_valid_time, new_id, normalize_when, now_ms,
 };
 use crate::replica::{Replica, ReplicaError};
 
@@ -75,10 +76,20 @@ CREATE TABLE day_marks (
     label       TEXT NOT NULL DEFAULT '',
     updated_at  INTEGER NOT NULL
 );
+"#, r#"
+ALTER TABLE notes ADD COLUMN images TEXT NOT NULL DEFAULT '[]';
+CREATE TABLE images (
+    id        TEXT PRIMARY KEY,
+    bytes     BLOB NOT NULL,
+    added_at  INTEGER NOT NULL
+);
 "#];
 
 const NOTE_COLUMNS: &str =
-    "id, section_id, text, color, pinned, checklist, created_at, updated_at, deleted_at, date, time, repeat";
+    "id, section_id, text, color, pinned, checklist, created_at, updated_at, deleted_at, date, time, repeat, images";
+
+/// Una imagen que ya no usa ninguna nota se conserva este tiempo, por si se deshace el cambio.
+const UNUSED_IMAGE_MS: i64 = 24 * 60 * 60 * 1000;
 
 /// Largo máximo de la etiqueta de un día marcado.
 const DAY_LABEL_MAX: usize = 60;
@@ -185,10 +196,10 @@ impl Store {
             let (date, time, repeat) = normalize_when(n.date.clone(), n.time.clone(), n.repeat.clone());
             tx.execute(
                 &format!(
-                    "INSERT INTO notes ({NOTE_COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+                    "INSERT INTO notes ({NOTE_COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
                      ON CONFLICT(id) DO UPDATE SET section_id = ?2, text = ?3, color = ?4, pinned = ?5,
                        checklist = ?6, created_at = ?7, updated_at = ?8, deleted_at = ?9,
-                       date = ?10, time = ?11, repeat = ?12"
+                       date = ?10, time = ?11, repeat = ?12, images = ?13"
                 ),
                 params![
                     n.id,
@@ -202,7 +213,8 @@ impl Store {
                     n.deleted_at,
                     date,
                     time,
-                    repeat
+                    repeat,
+                    serde_json::to_string(&n.images)?
                 ],
             )?;
         }
@@ -364,6 +376,7 @@ impl Store {
             date: None,
             time: None,
             repeat: None,
+            images: Vec::new(),
         };
         self.conn.execute(
             "INSERT INTO notes (id, section_id, text, color, pinned, checklist, created_at, updated_at)
@@ -395,10 +408,20 @@ impl Store {
         if let Some(r) = input.repeat.as_deref().filter(|r| !is_valid_repeat(r)) {
             return Err(Error::Invalid(format!("repetición {r}")));
         }
+        let images = match &input.images {
+            None => None,
+            Some(list) if list.len() > IMAGES_PER_NOTE => {
+                return Err(Error::Invalid(format!("más de {IMAGES_PER_NOTE} imágenes en una nota")));
+            }
+            Some(list) if list.iter().any(|i| !is_image_id(&i.id)) => {
+                return Err(Error::Invalid("imagen".into()));
+            }
+            Some(list) => Some(serde_json::to_string(list)?),
+        };
         let (date, time, repeat) = normalize_when(input.date.clone(), input.time.clone(), input.repeat.clone());
         let changed = self.conn.execute(
             "UPDATE notes SET section_id = ?2, text = ?3, color = ?4, pinned = ?5, checklist = ?6, updated_at = ?7,
-               date = ?8, time = ?9, repeat = ?10
+               date = ?8, time = ?9, repeat = ?10, images = COALESCE(?11, images)
              WHERE id = ?1",
             params![
                 input.id,
@@ -410,7 +433,8 @@ impl Store {
                 now_ms(),
                 date,
                 time,
-                repeat
+                repeat,
+                images
             ],
         )?;
         if changed == 0 {
@@ -457,6 +481,58 @@ impl Store {
             self.persist_replica()?;
         }
         Ok(old.len())
+    }
+
+    // ---------- Imágenes ----------
+
+    /// Guarda una imagen y devuelve su identificador (el SHA-256 del contenido: repetirla no ocupa más).
+    pub fn put_image(&self, bytes: &[u8]) -> Result<String> {
+        if bytes.len() > IMAGE_MAX_BYTES {
+            return Err(Error::Invalid("la imagen pesa demasiado".into()));
+        }
+        if image_mime(bytes).is_none() {
+            return Err(Error::Invalid("el archivo no es una imagen compatible".into()));
+        }
+        let id: String = Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect();
+        self.conn.execute(
+            "INSERT INTO images (id, bytes, added_at) VALUES (?1, ?2, ?3) ON CONFLICT(id) DO UPDATE SET added_at = ?3",
+            params![id, bytes, now_ms()],
+        )?;
+        Ok(id)
+    }
+
+    pub fn image(&self, id: &str) -> Result<Option<Vec<u8>>> {
+        Ok(self.conn.query_row("SELECT bytes FROM images WHERE id = ?1", [id], |r| r.get(0)).optional()?)
+    }
+
+    /// Imágenes que usan las notas (también las de la papelera): las que están aquí y las que faltan.
+    pub fn images_in_use(&self) -> Result<(Vec<String>, Vec<String>)> {
+        let mut used = std::collections::BTreeSet::new();
+        let mut stmt = self.conn.prepare("SELECT images FROM notes WHERE images <> '[]'")?;
+        for row in stmt.query_map([], |r| r.get::<_, String>(0))? {
+            used.extend(serde_json::from_str::<Vec<ImageRef>>(&row?)?.into_iter().map(|i| i.id));
+        }
+        let stored: HashSet<String> = self
+            .conn
+            .prepare("SELECT id FROM images")?
+            .query_map([], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(used.into_iter().partition(|id| stored.contains(id)))
+    }
+
+    /// Borra las imágenes que ya no usa ninguna nota desde hace un día. Devuelve cuántas.
+    pub fn purge_images(&self, now: i64) -> Result<usize> {
+        let used: HashSet<String> = self.images_in_use()?.0.into_iter().collect();
+        let old: Vec<String> = self
+            .conn
+            .prepare("SELECT id FROM images WHERE added_at < ?1")?
+            .query_map([now - UNUSED_IMAGE_MS], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        let mut removed = 0;
+        for id in old.iter().filter(|id| !used.contains(*id)) {
+            removed += self.conn.execute("DELETE FROM images WHERE id = ?1", [id])?;
+        }
+        Ok(removed)
     }
 
     // ---------- Días marcados ----------
@@ -548,6 +624,11 @@ fn note_from_row(r: &Row) -> rusqlite::Result<Result<Note>> {
         Ok(c) => c,
         Err(e) => return Ok(Err(e.into())),
     };
+    let images: String = r.get(12)?;
+    let images = match serde_json::from_str(&images) {
+        Ok(i) => i,
+        Err(e) => return Ok(Err(e.into())),
+    };
     Ok(Ok(Note {
         id: r.get(0)?,
         section_id: r.get(1)?,
@@ -561,6 +642,7 @@ fn note_from_row(r: &Row) -> rusqlite::Result<Result<Note>> {
         date: r.get(9)?,
         time: r.get(10)?,
         repeat: r.get(11)?,
+        images,
     }))
 }
 
@@ -580,7 +662,35 @@ mod tests {
             date: note.date.clone(),
             time: note.time.clone(),
             repeat: note.repeat.clone(),
+            images: Some(note.images.clone()),
         }
+    }
+
+    #[test]
+    fn imagenes_se_guardan_una_vez_y_se_limpian_sin_uso() {
+        let s = Store::open_in_memory().unwrap();
+        let png = b"\x89PNG\r\n\x1a\ninventada".to_vec();
+        let id = s.put_image(&png).unwrap();
+        assert_eq!(s.put_image(&png).unwrap(), id);
+        assert_eq!(s.image(&id).unwrap().unwrap(), png);
+        assert!(s.put_image(b"<svg/>").is_err());
+
+        let mut input = input_from(&s.create_note(None, None).unwrap());
+        input.images = Some(vec![ImageRef { id: id.clone(), w: 4, h: 3 }]);
+        assert_eq!(s.save_note(&input).unwrap().images.len(), 1);
+        // Un cambio que no habla de imágenes las conserva.
+        input.images = None;
+        assert_eq!(s.save_note(&input).unwrap().images.len(), 1);
+        input.images = Some(vec![ImageRef { id: "../x".into(), w: 1, h: 1 }]);
+        assert!(s.save_note(&input).is_err());
+
+        let later = now_ms() + 2 * UNUSED_IMAGE_MS;
+        assert_eq!(s.purge_images(later).unwrap(), 0);
+        s.trash_note(&input.id).unwrap();
+        assert_eq!(s.purge_images(later).unwrap(), 0, "desde la papelera se puede restaurar");
+        s.delete_note_forever(&input.id).unwrap();
+        assert_eq!(s.purge_images(now_ms()).unwrap(), 0, "recién quitada todavía se conserva");
+        assert_eq!(s.purge_images(later).unwrap(), 1);
     }
 
     #[test]

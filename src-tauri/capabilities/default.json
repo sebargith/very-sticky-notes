@@ -1,10 +1,11 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Permisos de la ventana principal y de la pestaña del borde",
-  "windows": ["main", "edge"],
+  "description": "Permisos de la ventana principal, la pestaña del borde y las notas sueltas",
+  "windows": ["main", "edge", "nota-*"],
   "permissions": [
     "core:default",
+    "core:window:allow-start-dragging",
     "opener:default"
   ]
 }

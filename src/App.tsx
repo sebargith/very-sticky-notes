@@ -10,6 +10,7 @@ import { Icon } from "./icons";
 import { useIndicator } from "./motion";
 import { copyForDay } from "./noteCopy";
 import { NoteEditor } from "./NoteEditor";
+import { plain } from "./richText";
 import { RecentNotes } from "./RecentNotes";
 import { useSettings } from "./settings";
 import { useWeather } from "./useWeather";
@@ -264,7 +265,7 @@ export default function App() {
       const content = buildIcs(notes, marks, (n) => {
         const [, body] = splitText(n.text);
         const items = n.checklist.map((i) => `${i.done ? "[x]" : "[ ]"} ${i.text}`);
-        return { title: noteTitle(n), body: [body.trim(), ...items].filter(Boolean).join("\n") };
+        return { title: noteTitle(n), body: [plain(body).trim(), ...items].filter(Boolean).join("\n") };
       });
       return await invoke<string>("export_calendar", { content });
     } catch (e) {
@@ -479,6 +480,14 @@ export default function App() {
           <NoteEditor
             key={selected.id}
             note={selected}
+            notes={notes}
+            onOpenNote={(id) => {
+              // La nota enlazada puede estar fuera de los filtros actuales.
+              setSecFilter({ kind: "all" });
+              setColorFilter(null);
+              setQuery("");
+              openNote(id);
+            }}
             sections={sections}
             position={position}
             total={visible.length}
