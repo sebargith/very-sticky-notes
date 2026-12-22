@@ -68,3 +68,6 @@ AGENTS.md
 CLAUDE.md
 HANDOFF.md
 .claude/
+
+# Ejecutable local (npm run ejecutable)
+/*.exe

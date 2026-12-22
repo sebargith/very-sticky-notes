@@ -8,6 +8,7 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "test:edge": "node --test tests/edgeInteraction.test.mjs",
+    "ejecutable": "tauri build --debug --no-bundle && node -e \"require('fs').copyFileSync('src-tauri/target/debug/very-sticky-notes.exe','Very Sticky Notes.exe')\"",
     "test": "node --test tests/edgeInteraction.test.mjs tests/compactNotes.test.mjs tests/dates.test.mjs tests/reminders.test.mjs tests/noteCopy.test.mjs",
     "preview": "vite preview",
     "tauri": "tauri"

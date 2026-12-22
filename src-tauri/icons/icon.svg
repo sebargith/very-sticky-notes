@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="frame" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3a3d42"/>
+      <stop offset="1" stop-color="#232528"/>
+    </linearGradient>
+    <linearGradient id="note" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#e9ab4c"/>
+      <stop offset="1" stop-color="#d08a2e"/>
+    </linearGradient>
+  </defs>
+  <rect x="32" y="32" width="960" height="960" rx="216" fill="url(#frame)"/>
+  <!-- Hoja hueso detrás -->
+  <rect x="262" y="222" width="540" height="540" rx="36" fill="#eeeae2" transform="rotate(9 532 492)"/>
+  <!-- Nota ámbar con la esquina doblada -->
+  <g transform="rotate(-5 500 540)">
+    <path d="M250 270h500a40 40 0 0 1 40 40v320L610 810H250a40 40 0 0 1-40-40V310a40 40 0 0 1 40-40z" fill="url(#note)"/>
+    <path d="M790 630H650a40 40 0 0 0-40 40v140z" fill="#8f5a16"/>
+    <path d="M330 430h340M330 560h210" fill="none" stroke="#2a2c30" stroke-width="56" stroke-linecap="round"/>
+  </g>
+</svg>

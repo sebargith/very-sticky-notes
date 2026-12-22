@@ -1,5 +1,5 @@
-// Prevents additional console window on Windows in release, DO NOT REMOVE!!
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+// Sin ventana de consola en Windows, salvo con `tauri dev`.
+#![cfg_attr(not(dev), windows_subsystem = "windows")]
 
 fn main() {
     very_sticky_notes_lib::run()
