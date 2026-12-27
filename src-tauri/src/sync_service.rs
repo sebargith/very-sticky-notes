@@ -38,7 +38,7 @@ pub struct SyncState {
     pair: Arc<Mutex<Option<PairCode>>>,
     status: Mutex<Status>,
     #[cfg_attr(desktop, allow(dead_code))]
-    poke: Mutex<Option<std::sync::mpsc::Sender<()>>>,
+    poke: Mutex<Option<std::sync::mpsc::Sender<bool>>>,
 }
 
 impl SyncState {
@@ -258,7 +258,7 @@ pub mod phone {
     const DEBOUNCE: Duration = Duration::from_millis(1500);
 
     pub fn start(app: &AppHandle) {
-        let (tx, rx) = mpsc::channel::<()>();
+        let (tx, rx) = mpsc::channel::<bool>();
         *app.state::<SyncState>().poke.lock().unwrap_or_else(|e| e.into_inner()) = Some(tx);
         let handle = app.clone();
         std::thread::spawn(move || {
@@ -266,8 +266,15 @@ pub mod phone {
             let mut sent = Vec::new();
             loop {
                 match rx.recv_timeout(INTERVAL) {
-                    Ok(()) => {
-                        std::thread::sleep(DEBOUNCE);
+                    Ok(immediate) => {
+                        // Solo se agrupan escrituras. Un toque, el inicio y la vinculación
+                        // interrumpen la espera para no hacer esperar al usuario.
+                        if !immediate {
+                            let until = std::time::Instant::now() + DEBOUNCE;
+                            while let Ok(false) = rx.recv_timeout(until.saturating_duration_since(std::time::Instant::now())) {
+                                if std::time::Instant::now() >= until { break; }
+                            }
+                        }
                         while rx.try_recv().is_ok() {}
                     }
                     Err(mpsc::RecvTimeoutError::Timeout) => {}
@@ -276,7 +283,7 @@ pub mod phone {
                 run_once(&handle, &mut pc, &mut sent);
             }
         });
-        poke(app);
+        poke(app, true);
     }
 
     /// Imágenes, si falta alguna aquí o hay nuevas que el PC quizá no tiene (`sent` recuerda las
@@ -339,16 +346,16 @@ pub mod phone {
         }
     }
 
-    pub fn poke(app: &AppHandle) {
+    fn poke(app: &AppHandle, immediate: bool) {
         if let Some(tx) = app.state::<SyncState>().poke.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
-            let _ = tx.send(());
+            let _ = tx.send(immediate);
         }
     }
 
-    /// Pide sincronizar pronto (la interfaz lo llama tras cada cambio local).
+    /// Las escrituras se agrupan; las demás solicitudes se atienden enseguida.
     #[tauri::command]
-    pub fn sync_now(app: AppHandle) {
-        poke(&app);
+    pub fn sync_now(app: AppHandle, after_edit: Option<bool>) {
+        poke(&app, !after_edit.unwrap_or(false));
     }
 
     /// Vincula este celular con el PC usando el código que el PC muestra.
@@ -378,7 +385,7 @@ pub mod phone {
         })
         .await
         .map_err(|e| e.to_string())??;
-        poke(&app);
+        poke(&app, true);
         Ok(())
     }
 }

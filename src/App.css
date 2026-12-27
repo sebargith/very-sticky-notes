@@ -3340,3 +3340,87 @@ html.edge body {
 .transfer-settings form { display:flex; gap:8px; padding:8px 0; }
 .transfer-settings input { min-width:0; flex:1; background:transparent; color:inherit; border:1px solid #8888; border-radius:6px; padding:6px; }
 .transfer-settings small { overflow-wrap:anywhere; }
+
+/* En Android el contenedor nativo ya descuenta las barras, el recorte y el teclado. */
+.app.mobile { grid-template-rows: 54px minmax(0, 1fr); }
+.mobile .recent-view .cap { margin-bottom: 12px; }
+.mobile .recent-view .grid { grid-template-columns: repeat(auto-fill, minmax(min(145px, 100%), 1fr)); }
+.mobile .tabs .phone-search { display: grid; place-items: center; }
+.mobile .tabs .phone-search .ico { width: 19px; height: 19px; }
+.mobile .tabs .search { display: none; }
+.mobile .tabs.searching > :not(.phone-search):not(.search) { display: none; }
+.mobile .tabs.searching .search { display: flex; flex: 1; min-width: 0; height: 42px; }
+.mobile .search input { min-width: 0; font-size: 16px; }
+.mobile .tabs .phone-search, .mobile .tabs .gear { width: 44px; height: 44px; }
+.mobile .update { flex-wrap: wrap; gap: 6px; padding: 8px 10px; margin: 6px 10px 0; }
+.mobile .update span { flex: 1 1 120px; overflow-wrap: anywhere; }
+.mobile .update button { min-height: 36px; padding: 6px 9px; }
+.mobile .set-dialog { max-height: calc(100dvh - 24px); overscroll-behavior: contain; }
+
+@media (max-width: 760px) {
+  .app.mobile { grid-template-columns: minmax(0, 1fr); }
+  .mobile .side, .mobile .scrim { top: 54px; }
+  .mobile .tabs { gap: 0; padding-inline: 6px; }
+  .mobile .tabs .sp { display: block; }
+  .mobile .tabset { gap: 0; }
+  .app.mobile .tabs .tab, .app.mobile .tabs .menu, .app.mobile .tabs .new {
+    min-width: 44px; height: 44px; padding: 0 9px; justify-content: center; font-size: 14px;
+  }
+  .mobile .tab .ico, .mobile .tabs .gear .ico { width: 18px; height: 18px; }
+  .mobile .recent-view .idxw { padding: 3px 4px 0; }
+  .mobile .recent-view .idx button { padding-inline: 9px; }
+}
+@media (max-width: 385px) {
+  .mobile .notes-label, .mobile .recent-view .idx small { display: none; }
+  .mobile .recent-view .idx button { padding-inline: 7px; }
+}
+@media (max-width: 320px) {
+  .app.mobile .tabs { padding-inline: 2px; }
+  .app.mobile .tabs button { min-width: 0; width: calc((100vw - 4px) / 7); padding: 0; }
+}
+@media (min-width: 761px) {
+  .mobile .brand, .mobile .seg, .mobile .icon-tab .lbl, .mobile .tab b { display: none; }
+}
+
+.pc-shortcut {
+  display: flex; align-items: center; justify-content: space-between;
+  border-bottom: 1px solid var(--edge); padding: 2px 12px; gap: 4px;
+  flex: none; font-size: 13px;
+}
+.pc-details, .pc-run {
+  display: flex; align-items: center; gap: 8px; min-height: 44px;
+  padding: 0 6px; border-radius: var(--r); font-weight: 600;
+}
+.pc-details { min-width: 0; flex: 1; text-align: left; }
+.pc-details span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pc-details .ico, .pc-run .ico { flex: none; width: 17px; height: 17px; }
+.pc-details .ico-chevron { width: 13px; margin-left: auto; opacity: .65; }
+.pc-details i { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--accent); }
+.pc-details .ok { background: #639653; }
+.pc-details .error, .pc-details .offline, .pc-dialog .sync-line.error::before { background: var(--danger); }
+.pc-run { background: color-mix(in srgb, var(--ink) 7%, transparent); padding: 0 11px; }
+.pc-run:disabled, .pc-primary:disabled { opacity: .55; }
+.pc-dialog { width: min(395px, calc(100vw - 24px)); }
+.pc-dialog .pc-body, .pc-body form { display: flex; flex-direction: column; gap: 14px; font-size: 15px; }
+.pc-body { padding: 20px; line-height: 1.45; overflow-wrap: anywhere; }
+.pc-body strong { font: 600 22px var(--f-title); }
+.pc-body ol { margin: 0; padding-left: 22px; }
+.pc-body li + li { margin-top: 8px; }
+.pc-body p { margin: 0; color: var(--ink2); }
+.pc-body p[role="alert"] { color: var(--danger); }
+.pc-body .field {
+  width: 100%; min-width: 0; border: 1px solid var(--edge); border-radius: 8px;
+  padding: 10px; background: var(--card); font: 600 24px var(--f-ui);
+  letter-spacing: .22em; text-align: center; font-variant-numeric: tabular-nums;
+}
+.pc-body .field:focus { outline: 2px solid var(--accent); }
+.pc-primary { font-weight: 600; background: var(--accent); color: var(--on-accent); border-radius: 8px; min-height: 48px; }
+.pc-body .link { min-height: 42px; text-decoration: underline; }
+@media (max-height: 480px) {
+  .pc-dialog .set-box > header { padding: 6px 10px 6px 16px; }
+  .pc-dialog .pc-body, .pc-body form { gap: 10px; font-size: 14px; }
+  .mobile .recent-view .cap { margin-bottom: 4px; }
+  .mobile .recent-view:focus-within:has(.cap input:focus) .pc-shortcut { display: none; }
+  .pc-body { padding: 12px 16px; }
+  .pc-dialog .set-box > header { position: static; }
+}

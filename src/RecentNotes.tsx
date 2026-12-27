@@ -4,6 +4,7 @@ import { todayKey } from "./dates";
 import { CompactNoteGrid } from "./CompactNoteGrid";
 import { noteInCompactTab, notesForCompactTab } from "./compactNotes";
 import { Icon } from "./icons";
+import { SyncPanel } from "./SyncPanel";
 import { useIndicator, useScrollStrip } from "./motion";
 
 interface Props {
@@ -66,6 +67,7 @@ export function RecentNotes({ notes, sections, tab, text, onText, onTab, onOpenN
         </nav>
       </div>
       <div className="page">
+        <SyncPanel home />
         <CompactNoteGrid key={current.key} notes={notesForCompactTab(notes, current.key)} sections={sections} onOpenNote={onOpenNote} />
         <form className="cap" onSubmit={(event) => { event.preventDefault(); void capture(); }}>
           <input

@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { Icon } from "./icons";
 import { onEvent } from "./sync";
 
 interface Status {
@@ -21,8 +22,10 @@ function ago(ms: number | null, now: number): string {
   return `hace ${Math.round(m / 60)} h`;
 }
 
-/** Estado de la sincronización y vinculación, al pie de la barra lateral. */
-export function SyncPanel() {
+/** Sincronización en la barra lateral y en el inicio del celular. */
+export function SyncPanel({ home = false }: { home?: boolean }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const pin = useRef<HTMLInputElement>(null);
   const [status, setStatus] = useState<Status | null>(null);
   const [now, setNow] = useState(Date.now());
   const [pairing, setPairing] = useState<{ code: string; expiresMs: number } | null>(null);
@@ -46,7 +49,7 @@ export function SyncPanel() {
     };
   }, []);
 
-  if (!status) return null;
+  if (!status || (home && status.role === "pc")) return null;
 
   const peer = status.peerName ?? (status.role === "pc" ? "Celular" : "PC");
   const line =
@@ -68,7 +71,7 @@ export function SyncPanel() {
         {status.error && <div className="muted" role="alert">{status.error}</div>}
         {pairing && left > 0 ? (
           <div className="pair-box leaf">
-            <span>En el celular, abre ☰ → «Vincular con mi PC» y escribe:</span>
+            <span>En el celular, abre Recientes → «Vincular mi PC» e introduce este código.</span>
             <b className="pair-code">{pairing.code.slice(0, 3)} {pairing.code.slice(3)}</b>
             <span className="muted">Caduca en {Math.ceil(left / 60)} min · sirve una sola vez</span>
             <button
@@ -103,56 +106,95 @@ export function SyncPanel() {
     );
   }
 
+  const unavailable = status.pairingAvailable === false;
+  const syncing = status.state === "syncing";
+  const retry = status.state === "offline" || status.state === "error";
+  const run = async () => {
+    if (busy || syncing) return;
+    setBusy(true);
+    setMessage(null);
+    try { await invoke("sync_now"); }
+    catch {
+      setMessage("No se pudo iniciar la sincronización.");
+      if (!dialog.current?.open) dialog.current?.showModal();
+    }
+    finally { setBusy(false); }
+  };
+  const open = () => {
+    setMessage(null);
+    dialog.current?.showModal();
+    if (!status.paired) pin.current?.focus();
+  };
+  const label = unavailable ? "Revisar vínculo" : !status.paired ? "Vincular mi PC"
+    : syncing ? "Sincronizando…" : status.state === "error" ? "Revisar vínculo" : retry ? "PC sin conexión"
+    : status.lastSyncMs ? "PC · " + ago(status.lastSyncMs, now) : "Mi PC";
   return (
-    <div className="syncp">
-      {status.paired && !relink ? (
-        <div className={`sync-line ${status.state}`}>
-          {line}
-          <button className="link" onClick={() => void invoke("sync_now")}>
-            ahora
-          </button>
-          <button className="link" disabled={status.pairingAvailable === false} onClick={() => { setRelink(true); setMessage(null); }}>
-            Volver a vincular
-          </button>
-        </div>
-      ) : (
-        <form
-          className="pair-form"
-          onSubmit={async (e) => {
-            e.preventDefault();
-            setBusy(true);
-            setMessage(null);
-            try {
-              await invoke("pair_join", { code });
-              setCode("");
-              setRelink(false);
-              setMessage("Vinculado. Sincronizando…");
-            } catch (err) {
-              setMessage(String(err));
-            } finally {
-              setBusy(false);
-            }
-          }}
-        >
-          <span>{status.paired ? "Volver a vincular con mi PC" : "Vincular con mi PC"}</span>
-          {status.paired && <span className="muted">Tus notas se conservan. Escribe el nuevo código que muestra el PC.</span>}
-          <input
-            className="field cs"
-            inputMode="numeric"
-            maxLength={7}
-            placeholder="código de 6 dígitos"
-            value={code}
-            disabled={busy || status.pairingAvailable === false}
-            onChange={(e) => setCode(e.target.value)}
-          />
-          <button className="pair-btn cs" disabled={busy || status.pairingAvailable === false || code.replace(/\D/g, "").length !== 6}>
-            {busy ? "Vinculando…" : "Vincular"}
-          </button>
-          {status.paired && <button type="button" className="link" disabled={busy} onClick={() => { setRelink(false); setCode(""); }}>Cancelar</button>}
-        </form>
+    <div className={home ? "pc-shortcut" : "syncp pc-sidebar"}>
+      <button className="pc-details" onClick={open} aria-haspopup="dialog">
+        {Icon.pc}
+        {status.paired && <i className={status.state} />}
+        <span>{label}</span>{Icon.chevron("right")}
+      </button>
+      {home && status.paired && (
+        <button className="pc-run" onClick={() => void run()} disabled={busy || syncing}>
+          {Icon.repeat}{retry ? "Reintentar" : "Sincronizar"}
+        </button>
       )}
-      {!relink && status.error && <div className="muted" role="status">{status.error}</div>}
-      {message && <div className="muted">{message}</div>}
+      <dialog className="set-dialog pc-dialog" ref={dialog} aria-label="Sincronización con mi PC"
+        onClick={e => { if (e.target === e.currentTarget && !busy) dialog.current?.close(); }}
+        onCancel={e => { if (busy) e.preventDefault(); }}
+        onClose={() => { setCode(""); setRelink(false); setMessage(null); }}>
+        <div className="set-box">
+          <header>{Icon.pc}<h2>{relink ? "Volver a vincular" : status.paired || unavailable ? "Mi PC" : "Vincular mi PC"}</h2>
+            <button disabled={busy} aria-label="Cerrar" onClick={() => dialog.current?.close()}>{Icon.close}</button>
+          </header>
+          <div className="pc-body">
+            {unavailable ? <p role="alert">{status.error}</p> : status.paired && !relink ? (
+              <>
+                <strong>{peer}</strong>
+                <span className={`sync-line ${status.state}`} role="status">{line}</span>
+                {status.error && <p>{status.error}</p>}
+                <button className="pc-primary" disabled={busy || syncing} onClick={() => void run()}>
+                  {syncing ? "Sincronizando…" : "Sincronizar ahora"}
+                </button>
+                <button className="link" onClick={() => { setRelink(true); setMessage(null); }}>Volver a vincular</button>
+              </>
+            ) : (
+              <form onSubmit={async e => {
+                e.preventDefault();
+                if (busy || code.length !== 6) return;
+                setBusy(true);
+                setMessage(null);
+                try {
+                  await invoke("pair_join", { code });
+                  setCode("");
+                  setRelink(false);
+                  dialog.current?.close();
+                } catch (err) {
+                  setMessage(String(err));
+                  setCode("");
+                } finally { setBusy(false); }
+              }}>
+                <ol>
+                  <li>Usa la misma red Wi-Fi en ambos equipos.</li>
+                  <li>En la barra lateral de la app del PC, pulsa <b>{status.paired ? "Vincular otro celular" : "Vincular celular"}</b>.</li>
+                  <li>Escribe el código del PC.</li>
+                </ol>
+                <input className="field" ref={pin} inputMode="numeric" enterKeyHint="done"
+                  aria-label="Código de seis dígitos" autoComplete="one-time-code" placeholder="000 000"
+                  value={code} disabled={busy}
+                  onChange={e => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))} />
+                <button className="pc-primary" disabled={busy || code.length !== 6}>
+                  {busy ? "Buscando tu PC…" : "Vincular y sincronizar"}
+                </button>
+                {status.paired && <button type="button" className="link" disabled={busy}
+                  onClick={() => { setRelink(false); setCode(""); setMessage(null); }}>Cancelar</button>}
+              </form>
+            )}
+            {message && <p role="alert">{message}</p>}
+          </div>
+        </div>
+      </dialog>
     </div>
   );
 }

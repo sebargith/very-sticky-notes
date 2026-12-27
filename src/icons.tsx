@@ -84,6 +84,11 @@ export const SkyIcon: Record<Sky, ReactNode> = {
 };
 
 export const Icon = {
+  pc: svg("pc", <>
+    <rect x="1.5" y="2" width="13" height="9" rx="1.5" {...tone} />
+    <rect x="1.5" y="2" width="13" height="9" rx="1.5" />
+    <path d="M8 11v3m-3 0h6" />
+  </>),
   /** Nota adhesiva con la esquina doblada (marca de la app). */
   note: svg(
     "note",

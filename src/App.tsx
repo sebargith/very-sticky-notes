@@ -49,6 +49,22 @@ export default function App() {
   const [showSettings, setShowSettings] = useState(false);
   const settingsRef = useRef<HTMLDialogElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const [searching, setSearching] = useState(false);
+  useEffect(() => {
+    if (searching) searchRef.current?.focus();
+  }, [searching]);
+  useEffect(() => {
+    if (!isAndroid) return;
+    const resume = () => {
+      if (!document.hidden) void invoke("sync_now").catch(() => {});
+    };
+    document.addEventListener("visibilitychange", resume);
+    window.addEventListener("online", resume);
+    return () => {
+      document.removeEventListener("visibilitychange", resume);
+      window.removeEventListener("online", resume);
+    };
+  }, []);
   const tabsRef = useRef<HTMLElement>(null);
   const segRef = useRef<HTMLSpanElement>(null);
   useIndicator(tabsRef, `${tab}|${isAndroid ? view : ""}`);
@@ -136,6 +152,10 @@ export default function App() {
   );
 
   const openNote = (id: string) => {
+    if (isAndroid) {
+      setSearching(false);
+      setQuery("");
+    }
     setSelectedId(id);
     setTab("notas");
     setView("foco");
@@ -290,6 +310,7 @@ export default function App() {
         void newNote();
       } else if (e.ctrlKey && !e.altKey && !e.shiftKey && k === "k") {
         e.preventDefault();
+        if (isAndroid) setSearching(true);
         searchRef.current?.focus();
         searchRef.current?.select();
       } else if (e.altKey && !e.ctrlKey && (k === "j" || k === "k") && visible.length > 0 && selected) {
@@ -307,7 +328,7 @@ export default function App() {
 
   return (
     <div className={`app${isAndroid ? " mobile" : ""}${drawer ? " drawer" : ""}`}>
-      <header className="tabs">
+      <header className={searching ? "tabs searching" : "tabs"}>
         <button
           className="menu cs"
           onClick={() => setDrawer(!drawer)}
@@ -322,9 +343,10 @@ export default function App() {
           Very Sticky Notes
         </span>
         <nav className="tabset" ref={tabsRef} aria-label="Vistas">
-          <button className={`tab cs${tab === "notas" ? " on" : ""}`} onClick={() => (isAndroid ? showRecents() : setTab("notas"))}>
+          <button className={`tab cs${tab === "notas" ? " on" : ""}`} aria-label={isAndroid ? "Volver a Recientes" : "Notas"}
+            onClick={() => (isAndroid ? showRecents() : setTab("notas"))}>
             {isAndroid && view === "foco" && tab === "notas" ? Icon.back : Icon.notes}
-            {isAndroid ? "Recientes" : "Notas"} <b key={notes.length}>{notes.length}</b>
+            <span className="notes-label">{isAndroid && view === "foco" && tab === "notas" ? "Volver" : "Notas"}</span> <b key={notes.length}>{notes.length}</b>
           </button>
           <button
             className={`tab cs icon-tab${tab === "calendario" ? " on" : ""}`}
@@ -356,12 +378,20 @@ export default function App() {
             </button>
           </span>
         )}
+        {isAndroid && <button className="phone-search" aria-label={searching ? "Cerrar búsqueda" : "Buscar notas"}
+          onClick={() => {
+            if (searching) setQuery("");
+            else if (tab !== "notas" || view !== "recientes") showRecents();
+            setDrawer(false);
+            setSearching(!searching);
+          }}>{searching ? Icon.back : Icon.search}</button>}
         <label className="search cs">
           {Icon.search}
           <input
             ref={searchRef}
             type="search"
-            placeholder="Buscar   Ctrl K"
+            placeholder={isAndroid ? "Buscar notas" : "Buscar   Ctrl K"}
+            aria-label="Buscar notas"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
@@ -369,7 +399,7 @@ export default function App() {
         <button className="gear cs" onClick={() => setShowSettings(true)} title="Ajustes (Ctrl+,)" aria-label="Ajustes">
           {Icon.gear}
         </button>
-        <button className="new cs" onClick={() => void newNote()} title="Nota nueva (Ctrl+N)">
+        <button className="new cs" onClick={() => void newNote()} title="Nota nueva (Ctrl+N)" aria-label="Nueva nota">
           {Icon.plus}
           <span className="lbl">Nota</span>
         </button>

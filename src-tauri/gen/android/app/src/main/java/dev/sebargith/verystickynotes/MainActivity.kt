@@ -2,10 +2,28 @@ package dev.sebargith.verystickynotes
 
 import android.os.Bundle
 
-// Sin edge-to-edge: la interfaz empieza debajo de la barra de estado y no queda tapada.
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 class MainActivity : TauriActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    // Android 15+ impone edge-to-edge. Reservar el área real incluso al rotar
+    // o al abrir el teclado, sin sumar dos veces la barra de navegación.
+    WindowCompat.setDecorFitsSystemWindows(window, false)
+    val content = findViewById<android.view.View>(android.R.id.content)
+    window.decorView.setBackgroundColor(android.graphics.Color.rgb(42, 44, 48))
+    WindowCompat.getInsetsController(window, content).apply {
+      isAppearanceLightStatusBars = false
+      isAppearanceLightNavigationBars = false
+    }
+    ViewCompat.setOnApplyWindowInsetsListener(content) { view, insets ->
+      val safe = insets.getInsets(WindowInsetsCompat.Type.systemBars() or
+        WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
+      view.setPadding(safe.left, safe.top, safe.right, safe.bottom)
+      WindowInsetsCompat.CONSUMED
+    }
+    ViewCompat.requestApplyInsets(content)
     if (android.os.Build.VERSION.SDK_INT >= 37 && checkSelfPermission("android.permission.ACCESS_LOCAL_NETWORK") != 0)
       requestPermissions(arrayOf("android.permission.ACCESS_LOCAL_NETWORK"), 412)
     if (transferPrefs().getBoolean("enabled", false)) startTransfers()

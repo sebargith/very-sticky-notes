@@ -13,7 +13,7 @@ const isAndroid = /Android/i.test(navigator.userAgent);
 export function notifyChanged(from: Origin) {
   emit(EVENT, { from }).catch(() => {});
   // En el celular, cada cambio local pide sincronizar pronto con el PC.
-  if (isAndroid) invoke("sync_now").catch(() => {});
+  if (isAndroid) invoke("sync_now", { afterEdit: true }).catch(() => {});
 }
 
 /** Escucha los cambios hechos por la otra ventana. Devuelve la función para dejar de escuchar. */
