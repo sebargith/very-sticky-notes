@@ -165,10 +165,12 @@ export function SettingsPanel({ control, weather }: { control: SettingsControl; 
 function TransferSettings() {
   const [folder, setFolder] = useState("");
   const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [lastUpload, setLastUpload] = useState("");
   const [message, setMessage] = useState("");
   const mobile = async (action: string) => {
     try {
-      const result = await invoke<{folder:string;enabled:boolean}>("transfer_settings", { action });
+      const result = await invoke<{folder:string;enabled:boolean;lastUpload:string}>("transfer_settings", { action });
+      setLastUpload(result.lastUpload);
       setFolder(result.folder);
       setEnabled(result.enabled);
     } catch { setMessage("No se pudo acceder a la configuración."); }
@@ -179,7 +181,9 @@ function TransferSettings() {
       reload();
       window.addEventListener("focus", reload);
       document.addEventListener("visibilitychange", reload);
+      const timer = window.setInterval(() => { if (!document.hidden) reload(); }, 3000);
       return () => {
+        window.clearInterval(timer);
         window.removeEventListener("focus", reload);
         document.removeEventListener("visibilitychange", reload);
       };
@@ -199,7 +203,7 @@ function TransferSettings() {
       <Row title="Guardar en" hint={folder}>
         <button className="link" onClick={() => void mobile("folder")}>Cambiar</button>
       </Row>
-      <Row title="Enviar al PC" hint="También puedes usar Compartir desde otras aplicaciones.">
+      <Row title="Enviar al PC" hint={lastUpload || "También puedes usar Compartir desde otras aplicaciones."}>
         <button className="link" onClick={() => void mobile("sendFolder")}>Elegir carpeta</button>
       </Row>
     </> : <>

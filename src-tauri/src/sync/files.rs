@@ -514,6 +514,35 @@ mod tests {
         }
     }
     #[test]
+    fn la_imagen_compartida_sobrevive_al_cierre_de_un_pc_sin_soporte() {
+        let (pc, phone, v) = pair();
+        let source = phone.root.join("imagen");
+        let bytes = include_bytes!("../../icons/icon.png");
+        fs::write(&source, bytes).unwrap();
+        phone.enqueue(&source, "imagen.png".into(), true, &v).unwrap();
+
+        // Un PC anterior a las transferencias cierra la conexión al leer VSN1F.
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let old = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            assert!(read_frame(&mut stream).unwrap().starts_with(MAGIC));
+        });
+        assert!(client(addr, &v, &phone, true).is_err());
+        old.join().unwrap();
+        assert!(source.is_file());
+
+        // El servicio reanuda desde disco sin pedir el URI de Compartir otra vez.
+        let resumed = Queue::new(phone.root.clone(), phone.root.join("in"), |_| {});
+        assert!(exchange(pc.clone(), &resumed, &v, true, false).unwrap());
+        assert!(fs::read(pc.root.join("in/imagen.png")).unwrap() == bytes);
+        assert!(!source.exists());
+        assert!(!exchange(pc.clone(), &resumed, &v, true, false).unwrap());
+        fs::remove_dir_all(&pc.root).unwrap();
+        fs::remove_dir_all(&phone.root).unwrap();
+    }
+
+    #[test]
     fn contenido_parcial_corrupto_se_descarta_y_reintenta() {
         let (pc, phone, v) = pair();
         let path = pc.root.join("a");

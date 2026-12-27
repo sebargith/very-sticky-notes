@@ -78,9 +78,15 @@ pub extern "system" fn Java_dev_sebargith_verystickynotes_TransferService_exchan
             *addr = Some(pc);
             sent as i32
         }
-        Err(_) => {
+        Err(error) => {
             *addr = None;
-            -1
+            // Una versión antigua del PC cierra la sesión al recibir VSN1F.
+            match error {
+                sync::SyncError::Io(e) if matches!(e.kind(),
+                    std::io::ErrorKind::UnexpectedEof | std::io::ErrorKind::ConnectionReset |
+                    std::io::ErrorKind::BrokenPipe) => -4,
+                _ => -1,
+            }
         }
     }
 }

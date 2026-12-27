@@ -84,7 +84,12 @@ class TransferService : Service() {
     private val base by lazy { transferBase }
     private val root by lazy { File(base,"transfers") }
     private val notices by lazy { getSystemService(NotificationManager::class.java) }
-    private var pending = false
+    // Solo el ejecutor de trabajo programa sondeos. Un envío nuevo adelanta el siguiente.
+    private var nextPoll: java.util.concurrent.ScheduledFuture<*>? = null
+    private val main = Handler(Looper.getMainLooper())
+    private var waitingNotice = false
+    private var uploadCount = 0
+    private var failedCount = 0
     private val staging = java.util.concurrent.atomic.AtomicInteger()
     private var lastNotice = ""
     private var completedAt = 0L
@@ -104,6 +109,14 @@ class TransferService : Service() {
         lastNotice = msg
         notices.notify(NOTICE,notification(msg))
     }
+    private fun uploadResult(message: String) {
+        transferPrefs().edit().putString("lastUpload", message).apply()
+        update(message)
+        main.post { Toast.makeText(applicationContext, message, Toast.LENGTH_LONG).show() }
+    }
+
+    private fun hasUploads() = File(root, "out").listFiles()?.any { it.extension == "job" } == true
+
     override fun onCreate() {
         super.onCreate()
         if (Build.VERSION.SDK_INT >= 26) notices.createNotificationChannel(
@@ -119,23 +132,36 @@ class TransferService : Service() {
         }
         val clips=intent?.clipData
         if (clips!=null) staging.incrementAndGet()
-        if (clips!=null) worker.execute {
-            try {
-            awake {
-                for (i in 0 until clips.itemCount) {
-                    val uri=clips.getItemAt(i).uri ?: continue
-                    runCatching {
-                        val doc=if (DocumentsContract.isTreeUri(uri)) DocumentFile.fromTreeUri(this,uri)
-                            else DocumentFile.fromSingleUri(this,uri)
-                        stage(requireNotNull(doc),"")
-                    }.onFailure { update("No se pudo preparar el envío. Comprueba el vínculo y el espacio.") }
-                }
+        worker.execute {
+            if (clips == null) {
+                if (nextPoll == null) poll()
+                return@execute
             }
+            try {
+                if (!isPaired(base.path)) {
+                    uploadResult("Vincula el celular con tu PC antes de compartir.")
+                    stopSelfResult(startId)
+                    return@execute
+                }
+                waitingNotice = false
+                var errors = 0
+                awake {
+                    for (i in 0 until clips.itemCount) {
+                        runCatching {
+                            val uri = requireNotNull(clips.getItemAt(i).uri)
+                            val doc = if (DocumentsContract.isTreeUri(uri)) DocumentFile.fromTreeUri(this,uri)
+                                else DocumentFile.fromSingleUri(this,uri)
+                            stage(requireNotNull(doc),"")
+                        }.onFailure { errors++ }
+                    }
+                }
+                if (errors > 0) {
+                    uploadResult("No se pudieron preparar $errors elementos. Revisa el acceso y el espacio.")
+                }
+                failedCount += errors
             } finally { staging.decrementAndGet() }
-        }
-        if (!pending) {
-            pending=true
-            worker.execute { poll() }
+            nextPoll?.cancel(false)
+            poll()
         }
         return START_STICKY
     }
@@ -170,8 +196,28 @@ class TransferService : Service() {
         var delay=6L
         try {
             awake {
-                deliver()
                 val upload=exchange(base.path,"","",1)
+                val queued = hasUploads()
+                if (upload > 0) {
+                    uploadCount++
+                    if (!queued) {
+                        val partial = if (failedCount > 0) " · $failedCount sin preparar" else ""
+                        uploadResult(if (uploadCount == 1) "Archivo recibido en el PC$partial" else "$uploadCount archivos recibidos en el PC$partial")
+                        uploadCount = 0
+                        waitingNotice = false
+                    }
+                } else if (!waitingNotice && queued) {
+                    waitingNotice = true
+                    uploadResult(when (upload) {
+                        0 -> "Envío pendiente. Comprueba la vinculación y vuelve a compartir el archivo."
+                        -2 -> "Envío pendiente. Comprueba la vinculación con el PC."
+                        -3 -> "En cola. Abre la app del PC en la misma red Wi-Fi."
+                        -4 -> "En cola. Cierra la app del PC desde la bandeja con Salir y vuelve a abrirla."
+                        else -> "Conexión interrumpida. Se reintentará el envío automáticamente."
+                    })
+                }
+                if (!queued) failedCount = 0
+                deliver()
                 val enabled=receiveEnabled()
                 val download=if (upload>=0 && enabled) exchange(base.path,"","",0) else minOf(upload,0)
                 if (download>0) deliver()
@@ -189,13 +235,13 @@ class TransferService : Service() {
                 } else if (upload==0 && download==0) {
                     if (SystemClock.elapsedRealtime()-completedAt>5000) {
                         update("Conectado · listo para recibir")
-                        if (!enabled && staging.get()==0 && File(root,"out").listFiles()?.none { it.extension=="job" } != false)
+                        if (!enabled && staging.get()==0 && !queued)
                             stopSelf()
                     }
                 }
             }
         } catch (_:Exception) { update("No se pudo guardar. Revisa la carpeta y el espacio."); delay=15 }
-        if (!stopped) worker.schedule({ poll() },delay,TimeUnit.SECONDS)
+        if (!stopped) nextPoll = worker.schedule({ poll() },delay,TimeUnit.SECONDS)
     }
 
     private fun deliver() {
