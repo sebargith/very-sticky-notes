@@ -4,7 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import { useEffect, useState, type ReactNode } from "react";
 import { Icon } from "./icons";
 import type { Settings, SettingsControl } from "./settings";
-import { isAndroid } from "./UpdateBanner";
+import { isAndroid, UpdateBanner } from "./UpdateBanner";
 import type { WeatherControl } from "./useWeather";
 import { WeatherPlace } from "./WeatherSettings";
 
@@ -152,6 +152,7 @@ export function SettingsPanel({ control, weather }: { control: SettingsControl; 
         )}
       </section>
 
+      {isAndroid && <UpdateBanner manual />}
       <TransferSettings />
       <p className="set-foot">
         {Icon.lock(true)}

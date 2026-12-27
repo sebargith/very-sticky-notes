@@ -22,6 +22,63 @@ class InstallArgs {
 /** Instala un APK ya descargado y comprobado por el núcleo en Rust. */
 @TauriPlugin
 class InstallerPlugin(private val activity: Activity) : Plugin(activity) {
+  // Solo dos recursos públicos. No se aceptan URL, rutas de destino ni cabeceras del WebView.
+  @Command
+  fun releaseAsset(invoke: Invoke) {
+    kotlin.concurrent.thread {
+      try {
+        val args = invoke.getArgs()
+        val version = args.optString("version", "")
+        val manifest = version.isEmpty()
+        val limit = if (manifest) 65536L else args.getLong("size")
+        require(limit > 0 && (manifest || version.matches(Regex("[0-9]+[.][0-9]+[.][0-9]+"))))
+        val resource = if (manifest) "latest/download/manifest.json" else "download/android-v$version/app.apk"
+        var url = java.net.URL("https://github.com/sebargith/very-sticky-notes/releases/$resource")
+        repeat(6) {
+          require(url.protocol == "https" && (url.host == "github.com" || url.host.endsWith(".githubusercontent.com")))
+          val conn = url.openConnection() as javax.net.ssl.HttpsURLConnection
+          conn.instanceFollowRedirects = false
+          conn.connectTimeout = 8000
+          conn.readTimeout = 30000
+          conn.useCaches = false
+          conn.setRequestProperty("User-Agent", "VeryStickyNotes-Updater")
+          conn.setRequestProperty("Accept-Encoding", "identity")
+          try {
+            when (conn.responseCode) {
+              301,302,303,307,308 -> url = java.net.URL(url,requireNotNull(conn.getHeaderField("Location")))
+              200 -> {
+                val result = app.tauri.plugin.JSObject()
+                val memory = if (manifest) java.io.ByteArrayOutputStream() else null
+                val file = if (!manifest) File.createTempFile("vsn-update-", ".apk", activity.cacheDir) else null
+                try {
+                  (memory ?: requireNotNull(file).outputStream()).use { out ->
+                    conn.inputStream.use { input ->
+                      val buf = ByteArray(65536)
+                      var count = 0L
+                      while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        count += n
+                        require(count <= limit)
+                        out.write(buf,0,n)
+                      }
+                      require(manifest || count == limit)
+                    }
+                  }
+                  result.put("value", memory?.toString("UTF-8") ?: requireNotNull(file).absolutePath)
+                  invoke.resolve(result)
+                } catch (e:Exception) { file?.delete(); throw e }
+                return@thread
+              }
+              else -> error("HTTP")
+            }
+          } finally { conn.disconnect() }
+        }
+        error("Redirecciones")
+      } catch (_:Exception) { invoke.reject("No se pudo descargar la actualización desde GitHub.") }
+    }
+  }
+
   @Command
   fun transfers(invoke: Invoke) {
     activity.runOnUiThread {

@@ -8,10 +8,11 @@ App de notas adhesivas, recordatorios y planes, organizada por **secciones / tem
 
 ## 2. Principios (no negociables)
 
-- **Privacidad:** nadie más que el usuario puede acceder a las notas. Nada de servicios de Google ni de Microsoft (ni Firebase, ni Supabase cloud, ni OneDrive, ni APIs de calendario). Sin telemetría ni analítica.
-- **Única excepción de red, opcional:** el clima, apagado de fábrica. Consulta Open-Meteo (sin cuenta ni clave) con una ciudad elegida a mano y coordenadas redondeadas a ~1 km; nunca usa la ubicación del dispositivo ni envía nada de las notas.
+- **Privacidad:** los servicios externos se evalúan por los datos que reciben, independientemente del proveedor. Las notas, recordatorios, archivos personales, respaldos, identificadores privados y secretos permanecen en los dispositivos del usuario. Sin telemetría, analítica ni informes de fallos externos.
+- **Distribución pública:** se permite usar GitHub Releases para ofrecer instaladores y manifiestos firmados. Al descargar por HTTPS el proveedor recibe la IP y los metadatos normales de la petición. La app no incluye credenciales de GitHub ni adjunta datos del usuario. La firma se genera localmente.
+- **Clima opcional:** apagado de fábrica. Consulta Open-Meteo con una ciudad elegida a mano y coordenadas redondeadas a ~1 km. Nunca usa la ubicación del dispositivo ni envía nada de las notas.
 - **Tampoco los agentes de IA** que desarrollan la app pueden leer el contenido del usuario: no abren la base real, no capturan la app de uso real y prueban con datos inventados en una base de desarrollo separada.
-- **Sin servidor:** no hay backend propio ni de terceros que guarde datos. Sincronización P2P directa entre dispositivos.
+- **Sin servidor de datos personales:** sincronización y transferencia de archivos directas entre los dispositivos del usuario.
 - **Local-first:** cada dispositivo tiene todos los datos y funciona 100% sin conexión.
 - **Cifrado de extremo a extremo:** en tránsito y en disco.
 - **Open source (GPL-3.0-or-later):** el repo solo contiene código; nunca notas, llaves ni bases de datos (ver `.gitignore`).
@@ -79,6 +80,12 @@ Límites aceptados: el sistema operativo (Windows y Android) ve las notas descif
 - Modo **"siempre sincronizado"** (por defecto): servicio en primer plano con notificación fija, que también puede mostrar las tareas del día. Pedir la exclusión de la optimización de batería.
 - Modo **"ahorro"**: sincroniza al abrir la app y cada ~15 min (WorkManager).
 - El PC, siempre en la bandeja del sistema, actúa como punto de encuentro natural.
+
+### Actualizaciones Android (desde 0.1.12)
+
+Al abrir la app o volver a ella tras una hora, Android busca un manifiesto firmado en la red local. Si el PC no ofrece una versión nueva, consulta el manifiesto público de la última versión de GitHub Releases. En Ajustes se puede buscar manualmente o activar «Usar solo mi PC» para excluir las consultas externas. La descarga del APK empieza al tocar «Actualizar». El instalador del sistema puede solicitar confirmación.
+
+Para publicar, ejecutar `node scripts/publicar-android.mjs x.y.z` con las llaves locales y la app del PC abierta. Después de registrar y subir esa versión a main, ejecutar `node scripts/publicar-release.mjs`. El script obtiene solo el manifiesto y el APK del servidor local, verifica la firma y el SHA-256, y publica los dos archivos en la etiqueta `android-vx.y.z`. Comprobar la descarga pública con `node scripts/publicar-release.mjs --verificar-publicacion`. GitHub recibe únicamente artefactos públicos. La autenticación del publicador se gestiona en el PC. La app solo usa descargas públicas HTTPS y comprueba versión, firma, tamaño y SHA-256 antes de instalar.
 
 ### Transferencias de archivos por red local (0.1.11)
 

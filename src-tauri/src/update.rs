@@ -1,4 +1,4 @@
-//! Actualizaciones de la app Android desde el PC, por la WiFi de casa, sin servicios de terceros.
+//! Actualizaciones Android firmadas desde el PC o GitHub Releases.
 //!
 //! - El PC (versión de escritorio, siempre en la bandeja) sirve la última versión publicada
 //!   desde `<datos locales de la app>/updates/android/`: `manifest.json` y `app.apk`.
@@ -135,6 +135,7 @@ pub mod android {
     pub struct UpdateInfo {
         version: String,
         size: u64,
+        local: bool,
     }
 
     struct Installer(PluginHandle<Wry>);
@@ -158,50 +159,91 @@ pub mod android {
             .build()
     }
 
-    /// Busca una versión más nueva en el PC. `None` si no hay o si el PC no está en la red.
-    #[tauri::command]
-    pub async fn update_check(app: AppHandle) -> Result<Option<UpdateInfo>, String> {
-        let current = app.package_info().version.to_string();
-        tauri::async_runtime::spawn_blocking(move || {
-            let Some(pc) = discover() else {
-                return Ok(None);
-            };
-            let m = fetch_manifest(pc)?;
-            if !is_newer(&m.version, &current) {
-                return Ok(None);
-            }
-            Ok(Some(UpdateInfo { version: m.version, size: m.size }))
-        })
-        .await
-        .map_err(|e| e.to_string())?
+    #[derive(Deserialize)]
+    struct Asset {
+        value: String,
     }
 
-    /// Descarga la versión nueva, la comprueba y abre el instalador de Android.
+    fn github(handle: &PluginHandle<Wry>, manifest: Option<&Manifest>) -> Result<String, String> {
+        let args = match manifest {
+            None => serde_json::json!({}),
+            Some(m) => serde_json::json!({"version": m.version, "size": m.size}),
+        };
+        handle.run_mobile_plugin::<Asset>("releaseAsset", args)
+            .map(|asset| asset.value)
+            .map_err(|_| "No se pudo consultar GitHub. Comprueba tu conexión.".into())
+    }
+
+    fn public_manifest(handle: &PluginHandle<Wry>) -> Result<Manifest, String> {
+        let m: Manifest = serde_json::from_str(&github(handle, None)?)
+            .map_err(|_| "El manifiesto de GitHub no es válido.")?;
+        verify(&m)?;
+        Ok(m)
+    }
+
     #[tauri::command]
-    pub async fn update_install(app: AppHandle) -> Result<(), String> {
+    pub async fn update_check(app: AppHandle, online: bool) -> Result<Option<UpdateInfo>, String> {
         let current = app.package_info().version.to_string();
+        let handle = app.state::<Installer>().0.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            let local = discover().and_then(|pc| fetch_manifest(pc).ok());
+            let (m, local) = match local {
+                Some(m) if is_newer(&m.version, &current) => (m, true),
+                _ if online => (public_manifest(&handle)?, false),
+                Some(_) => return Ok(None),
+                None => return Err("No se encontró el PC en la red local.".into()),
+            };
+            Ok(is_newer(&m.version, &current).then_some(UpdateInfo { version:m.version, size:m.size, local }))
+        }).await.map_err(|e| e.to_string())?
+    }
+
+    fn from_github(handle: &PluginHandle<Wry>, version: &str) -> Result<std::path::PathBuf, String> {
+        let m = public_manifest(handle)?;
+        if m.version != version {
+            return Err("La versión disponible cambió. Vuelve a buscar actualizaciones.".into());
+        }
+        let path = std::path::PathBuf::from(github(handle, Some(&m))?);
+        let check = (|| -> Result<(), String> {
+            let mut file = std::fs::File::open(&path).map_err(|_| "No se pudo abrir el instalador.")?;
+            let mut hash = Sha256::new();
+            let size = std::io::copy(&mut file, &mut hash).map_err(|_| "Descarga incompleta.")?;
+            if size != m.size || !format!("{:x}", hash.finalize()).eq_ignore_ascii_case(&m.sha256) {
+                return Err("El instalador no coincide con la versión firmada.".into());
+            }
+            Ok(())
+        })();
+        if check.is_err() { let _ = std::fs::remove_file(&path); }
+        check.map(|_| path)
+    }
+
+    #[tauri::command]
+    pub async fn update_install(app: AppHandle, version: String, online: bool, local: bool) -> Result<(), String> {
+        if !is_newer(&version, &app.package_info().version.to_string()) {
+            return Err("Ya tienes esa versión o una más reciente.".into());
+        }
         let dir = app.path().app_cache_dir().map_err(|e| e.to_string())?;
         let handle = app.state::<Installer>().0.clone();
         tauri::async_runtime::spawn_blocking(move || {
-            let pc = discover().ok_or("No se encontró el PC en la red.")?;
-            let m = fetch_manifest(pc)?;
-            if !is_newer(&m.version, &current) {
-                return Err("Ya tienes la última versión.".into());
-            }
-            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-            let path = dir.join("actualizacion.apk");
-            download_apk(pc, &path, &m)?;
-            #[derive(Serialize)]
-            struct Args {
-                path: String,
-            }
-            handle
-                .run_mobile_plugin::<serde_json::Value>("install", Args { path: path.to_string_lossy().into_owned() })
-                .map(|_| ())
-                .map_err(|e| e.to_string())
-        })
-        .await
-        .map_err(|e| e.to_string())?
+            let from_pc = || -> Result<_, String> {
+                let pc = discover().ok_or("No se encontró el PC.")?;
+                let m = fetch_manifest(pc)?;
+                if m.version != version { return Err("El PC ofrece otra versión.".into()) }
+                std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+                let path = dir.join(format!("{}.apk", crate::model::new_id()));
+                if let Err(e) = download_apk(pc, &path, &m) {
+                    let _ = std::fs::remove_file(path);
+                    return Err(e);
+                }
+                Ok(path)
+            };
+            let path = if !online { from_pc()? }
+                else if local { from_pc().or_else(|_| from_github(&handle, &version))? }
+                else { from_github(&handle, &version).or_else(|_| from_pc())? };
+            let result = handle.run_mobile_plugin::<serde_json::Value>("install", serde_json::json!({"path":path}))
+                .map(|_| ()).map_err(|_| "No se pudo iniciar la instalación en Android.".to_string());
+            let _ = std::fs::remove_file(path);
+            result
+        }).await.map_err(|e| e.to_string())?
     }
 
     fn discover() -> Option<SocketAddr> {

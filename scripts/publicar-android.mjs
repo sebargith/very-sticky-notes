@@ -79,6 +79,10 @@ function bumpVersion(requested) {
   const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
   pkg.version = next;
   fs.writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + "\n");
+  const lockPath = path.join(ROOT, "package-lock.json");
+  const lock = JSON.parse(fs.readFileSync(lockPath, "utf8"));
+  lock.version = lock.packages[""].version = next;
+  fs.writeFileSync(lockPath, JSON.stringify(lock, null, 2) + "\n");
   return next;
 }
 
