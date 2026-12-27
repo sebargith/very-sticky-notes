@@ -23,6 +23,10 @@ Límites aceptados: el sistema operativo (Windows y Android) ve las notas descif
 ## 3. Acceso rápido
 
 ### PC (Windows)
+
+**Actualizar la copia local de Windows** con `npm run ejecutable`. Este comando compila el ejecutable autónomo con el perfil de datos local habitual, verifica la copia y sustituye `Very Sticky Notes.exe`. Si la app estaba abierta, le pide salir y la vuelve a iniciar en la bandeja. Si estaba cerrada, la deja cerrada. Conserva el binario anterior en `Very Sticky Notes.previous.exe` para recuperarse de un fallo de arranque.
+
+Desde la 0.1.15 cada ventana comunica si tiene trabajo pendiente mediante un contador y un indicador, sin enviar texto. La app espera hasta dos minutos para que termine el guardado, no haya ventanas activas ni transferencias en curso y pueda salir. Si sigue ocupada, la publicación se cancela y conserva la versión en uso. Para versiones anteriores se solicita el cierre normal del proceso mediante el Administrador de reinicio de Windows. El publicador no fuerza el cierre ni modifica los datos de la app.
 - **Pestaña en el borde:** ventana sin bordes, transparente, siempre encima, fuera de la barra de tareas.
   - Plegada: pestaña de 92 × 28 px arriba, a la izquierda, al centro o a la derecha, con un número a elegir (fijadas, para hoy o ninguno) y un punto si algo vence hoy.
   - Desplegada: fecha y cuántas hay para hoy, buscador en todas las notas, secciones, ajustes y captura. Desde cada ficha se fija, se manda a la papelera (con «Deshacer») y se marcan los ítems de la lista sin abrirla. Esc retrocede un paso a la vez.

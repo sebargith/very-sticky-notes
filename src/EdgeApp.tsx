@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { holdUpdate, useHoldUpdate } from "./desktopUpdate";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, matchesQuery, noteTitle, sortNotes, type Note, type Section } from "./api";
 import { longDay, todayKey } from "./dates";
@@ -51,6 +52,7 @@ export function EdgeApp() {
   const [trashed, setTrashed] = useState<Note | null>(null);
   const [today, setToday] = useState(todayKey);
   const [text, setText] = useState("");
+  useHoldUpdate(text.length > 0);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [focusNew, setFocusNew] = useState<string | null>(null);
   /** El panel está bajando antes de plegarse. */
@@ -393,6 +395,7 @@ export function EdgeApp() {
     window.clearTimeout(dropTimer.current);
     setHolding(true);
     setDropMessage("Preparando…");
+    const done = holdUpdate();
     try {
       const payload = dropped(e.dataTransfer);
       await expand();
@@ -422,6 +425,7 @@ export function EdgeApp() {
     } catch (error) {
       setDropMessage(typeof error === "string" ? error : "No se pudo completar. Vuelve a soltar el elemento.");
     } finally {
+      done();
       setHolding(false);
       dropTimer.current = window.setTimeout(() => setDropMessage(""), 5000);
     }

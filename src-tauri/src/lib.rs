@@ -1,6 +1,8 @@
 #[cfg(desktop)]
 mod desktop;
 #[cfg(desktop)]
+mod desktop_update;
+#[cfg(desktop)]
 mod edge;
 #[cfg(desktop)]
 mod float;
@@ -144,7 +146,9 @@ pub fn run() {
     // bandeja) muestra la ventana que ya existe en vez de lanzar otra que choque con la primera.
     #[cfg(desktop)]
     let builder = tauri::Builder::default()
+        .manage(desktop_update::UpdateGate::default())
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            if desktop_update::request(app, &args) { return; }
             if !transfers::dispatch(app, args) { edge::open_main(app) }
         }))
         .plugin(tauri_plugin_autostart::init(
@@ -162,6 +166,9 @@ pub fn run() {
         {
             api.prevent_close();
             let _ = w.hide();
+        }
+        if matches!(e, WindowEvent::Destroyed) {
+            w.state::<desktop_update::UpdateGate>().forget(w.label());
         }
         if float::is_float(w) {
             match e {
@@ -204,6 +211,7 @@ pub fn run() {
 
     #[cfg(desktop)]
     let builder = builder.invoke_handler(tauri::generate_handler![
+        desktop_update::update_state,
         transfers::transfer_folder,
         transfers::set_transfer_folder,
         transfers::drop_chunk,

@@ -1,4 +1,5 @@
 import { getVersion } from "@tauri-apps/api/app";
+import { useHoldUpdate } from "./desktopUpdate";
 import { useEffect, useState, type ReactNode } from "react";
 import { api, COLOR_NAMES, COLORS, noteTitle, type Color, type Note, type Section } from "./api";
 import { Icon } from "./icons";
@@ -30,6 +31,7 @@ export function Sidebar(p: Props) {
   const [editing, setEditing] = useState<string | null>(null);
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [newName, setNewName] = useState("");
+  useHoldUpdate(editing !== null || newName.length > 0);
   const [version, setVersion] = useState("");
   useEffect(() => {
     getVersion().then(setVersion, () => {});

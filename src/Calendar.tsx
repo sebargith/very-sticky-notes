@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import { useHoldUpdate } from "./desktopUpdate";
 import { COLOR_NAMES, COLORS, noteTitle, type Color, type DayMark, type Note, type Section } from "./api";
 import {
   addDays,
@@ -102,6 +103,7 @@ export function Calendar({
   const [label, setLabel] = useState(mark?.label ?? "");
   const labelKey = `${selected}|${mark?.label ?? ""}`;
   const [labelFor, setLabelFor] = useState(labelKey);
+  useHoldUpdate(busy || text.length > 0 || label.trim() !== (mark?.label ?? ""));
   // Al cambiar de día (o si la marca cambia en otro dispositivo), la etiqueta se recarga.
   if (labelFor !== labelKey) {
     setLabelFor(labelKey);

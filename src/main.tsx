@@ -1,6 +1,7 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
+import { reportUpdateState } from "./desktopUpdate";
 import { EdgeApp } from "./EdgeApp";
 import { FloatApp } from "./FloatApp";
 import "./App.css";
@@ -19,6 +20,7 @@ for (const type of ["dragover", "drop"] as const) {
   });
 }
 
+reportUpdateState();
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>{floating ? <FloatApp id={floating} /> : isEdge ? <EdgeApp /> : <App />}</React.StrictMode>,
 );

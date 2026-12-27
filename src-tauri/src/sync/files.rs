@@ -80,6 +80,11 @@ fn write_new(path: &Path, data: &[u8]) -> Result<()> {
     Ok(())
 }
 impl Queue {
+    #[cfg(desktop)]
+    pub(crate) fn is_idle(&self) -> bool {
+        self.busy.try_lock().is_ok()
+    }
+
     pub fn new(
         root: PathBuf,
         destination: PathBuf,

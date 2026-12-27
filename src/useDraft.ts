@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, joinText, splitText, type ChecklistItem, type Note } from "./api";
 import { importImage } from "./images";
+import { holdUpdate } from "./desktopUpdate";
 
 const SAVE_DELAY_MS = 400;
 
@@ -9,6 +10,7 @@ export function useDraft(note: Note, onSaved: (n: Note) => void, onError: (e: un
   const [draft, setDraft] = useState(note);
   const draftRef = useRef(note);
   const dirty = useRef(false);
+  const releaseDraft = useRef<(() => void) | null>(null);
   const timer = useRef<number | undefined>(undefined);
   const [focusItem, setFocusItem] = useState<string | null>(null);
   const callbacks = useRef({ onSaved, onError });
@@ -19,11 +21,18 @@ export function useDraft(note: Note, onSaved: (n: Note) => void, onError: (e: un
     window.clearTimeout(timer.current);
     if (!dirty.current) return;
     dirty.current = false;
+    const done = holdUpdate();
     try {
       callbacks.current.onSaved(await api.saveNote(draftRef.current));
+      if (!dirty.current) {
+        releaseDraft.current?.();
+        releaseDraft.current = null;
+      }
     } catch (e) {
       dirty.current = true;
       callbacks.current.onError(e);
+    } finally {
+      done();
     }
   }, []);
 
@@ -41,6 +50,7 @@ export function useDraft(note: Note, onSaved: (n: Note) => void, onError: (e: un
     draftRef.current = next;
     setDraft(next);
     dirty.current = true;
+    releaseDraft.current ??= holdUpdate();
     window.clearTimeout(timer.current);
     if (now) void flush();
     else timer.current = window.setTimeout(() => void flush(), SAVE_DELAY_MS);
@@ -66,6 +76,7 @@ export function useDraft(note: Note, onSaved: (n: Note) => void, onError: (e: un
       setItems(draftRef.current.checklist.map((i) => (i.id === id ? { ...i, ...patch } : i))),
     removeItem: (id: string) => setItems(draftRef.current.checklist.filter((i) => i.id !== id)),
     addImages: async (files: File[]) => {
+      const done = holdUpdate();
       try {
         for (const file of files) {
           const image = await importImage(file);
@@ -75,6 +86,8 @@ export function useDraft(note: Note, onSaved: (n: Note) => void, onError: (e: un
         await flush();
       } catch (e) {
         callbacks.current.onError(e instanceof Error ? e.message : e);
+      } finally {
+        done();
       }
     },
   };
