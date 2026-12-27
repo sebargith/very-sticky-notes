@@ -1,4 +1,4 @@
-# Solo publica el ejecutable autonomo creado por npm run ejecutable.
+# Publica el ejecutable autonomo y mantiene el menu si ya se instalo en esta copia.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $built = Join-Path $root 'src-tauri\target\debug\very-sticky-notes.exe'
@@ -120,6 +120,10 @@ try {
             if ($running.Count -and (Test-Path -LiteralPath $target)) { Start-InstalledInstance }
         }
         throw
+    }
+    if (Test-Path -LiteralPath "$root\.vsn-menu" -PathType Container) {
+        try { & (Join-Path $PSScriptRoot 'menu-windows.ps1') -IfInstalled }
+        catch { Write-Warning "La app se actualizo, pero no se pudo actualizar el menu. $_" }
     }
 } finally {
     if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Force }
