@@ -148,6 +148,20 @@ select option {
   flex: 1;
 }
 
+/* Dejar a la vista Envíos y mantener el buscador accesible en una ventana compacta. */
+@media (min-width: 761px) and (max-width: 1250px) {
+  .app:not(.mobile) .tabs .tab { padding-inline: 10px; }
+  .app:not(.mobile) .tabs .icon-tab:not([aria-label="Envíos"]) .lbl,
+  .app:not(.mobile) .tabs .icon-tab b { display: none; }
+  .app:not(.mobile) .tabs .search { width: clamp(105px, 15vw, 185px); }
+  .app:not(.mobile) .tabs .search input { min-width: 0; }
+}
+@media (min-width: 761px) and (max-width: 1030px) {
+  .app:not(.mobile) .tabs .brand { width: auto; margin-right: 8px; font-size: 16px; }
+  .app:not(.mobile) .tabs .seg button { padding-inline: 8px; }
+  .app:not(.mobile) .tabs .new .lbl { display: none; }
+}
+
 .seg {
   display: flex;
   background: var(--frame-field);

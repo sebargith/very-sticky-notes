@@ -52,10 +52,16 @@ pub extern "system" fn Java_dev_sebargith_verystickynotes_TransferService_exchan
     let Ok(Some(v)) = Vault::load(&sync::vault_path(&dir)) else {
         return -2;
     };
+    if v.peer_name.is_none() { return -2; }
     let root = dir.join("transfers");
     let q = Queue::new(root.clone(), root.join("in"), |msg| {
-        *STATUS.lock().unwrap() = msg.into()
+        let mut last = STATUS.lock().unwrap();
+        if *last != "Nuevo mensaje en Envíos" { *last = msg.into(); }
     });
+    if mode == 3 {
+        let (Some(text), Some(json)) = (string(&source), string(&name)) else { return -1 };
+        return if crate::shared::android_send(&q, &v, text, &json).is_ok() { 1 } else { -1 };
+    }
     if mode == 2 {
         let Some(path) = string(&source).map(PathBuf::from) else {
             return -1;

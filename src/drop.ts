@@ -26,7 +26,7 @@ export async function dropped(data: DataTransfer) {
   if (entries.length) {
     for (const entry of entries) await collect(entry, "", items);
   } else for (const file of files) items.push({ file, name: file.name });
-  return { items, text: text.trim() };
+  return { items, text: text.trim() ? text : "" };
 }
 
 export async function saveDrop({ file, name }: Item, send: boolean) {

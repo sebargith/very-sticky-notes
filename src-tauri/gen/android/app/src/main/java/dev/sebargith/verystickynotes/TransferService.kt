@@ -6,9 +6,12 @@ import android.net.Uri
 import android.os.*
 import android.provider.DocumentsContract
 import android.provider.MediaStore
+import android.webkit.MimeTypeMap
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.documentfile.provider.DocumentFile
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.Executors
@@ -16,6 +19,9 @@ import java.util.concurrent.TimeUnit
 
 private const val CHANNEL = "vsn_files"
 private const val NOTICE = 47823
+private const val INBOX_NOTICE = 47824
+private const val NEW_MESSAGE = "Nuevo mensaje en Envíos"
+internal const val OPEN_INBOX = "dev.sebargith.verystickynotes.OPEN_INBOX"
 fun Context.transferPrefs() = getSharedPreferences("transfers", Context.MODE_PRIVATE)
 
 // Las versiones anteriores solo escribían «false» al detener o desactivar explícitamente.
@@ -33,8 +39,9 @@ fun Context.resumeTransfers() {
     if (TransferService.isPaired(transferBase.path)) startTransfers()
 }
 
-fun Context.startTransfers(items: List<Uri> = emptyList()) {
-    val request = Intent(this, TransferService::class.java)
+fun Context.startTransfers(items: List<Uri> = emptyList(), text: String? = null, action: String? = null) {
+    val request = Intent(this, TransferService::class.java).setAction(action)
+    if (text != null) request.putExtra(Intent.EXTRA_TEXT, text)
     if (items.isNotEmpty()) {
         val clips = ClipData.newRawUri("Archivos", items.first())
         items.drop(1).forEach { clips.addItem(ClipData.Item(it)) }
@@ -50,23 +57,53 @@ class TransferBoot : BroadcastReceiver() {
     }
 }
 
+internal data class SharedSelection(val text: String?, val files: List<Uri>)
+
+// Una URI /tree/…/document/… selecciona un solo documento, nunca su árbol padre.
+internal fun Uri.isSelectedTree() = DocumentsContract.isTreeUri(this) && pathSegments.size == 2
+
+// La selección se lee literalmente. Nunca convertir URI en texto, importar HTML o leer el portapapeles.
+@Suppress("DEPRECATION")
+internal fun Intent.sharedSelection(): SharedSelection {
+    if (action == Intent.ACTION_PROCESS_TEXT) {
+        return SharedSelection(getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()?.takeIf { it.isNotBlank() }, emptyList())
+    }
+    require(action == Intent.ACTION_SEND || action == Intent.ACTION_SEND_MULTIPLE)
+    val clips = clipData?.let { c -> (0 until c.itemCount).map { c.getItemAt(it) } }.orEmpty()
+    val lines = when (val extra = extras?.get(Intent.EXTRA_TEXT)) {
+        is CharSequence -> listOf(extra)
+        is List<*> -> extra.filterIsInstance<CharSequence>()
+        else -> emptyList()
+    }
+    val body = lines.ifEmpty { clips.mapNotNull { it.text } }.joinToString("\n").takeIf { it.isNotBlank() }
+    val streams = when (action) {
+        Intent.ACTION_SEND -> listOfNotNull(getParcelableExtra<Uri>(Intent.EXTRA_STREAM))
+        else -> getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty()
+    }
+    // Los navegadores pueden poner una miniatura del enlace en ClipData solo como vista previa.
+    val files = streams.ifEmpty {
+        if (body != null && type?.startsWith("text/") == true) emptyList()
+        else clips.mapNotNull { it.uri }
+    }
+    return SharedSelection(body, files.distinct())
+}
+
 class ShareToPc : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        @Suppress("DEPRECATION")
-        val items = when (intent.action) {
-            Intent.ACTION_SEND -> listOfNotNull(intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))
-            Intent.ACTION_SEND_MULTIPLE -> intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty()
-            else -> emptyList()
-        }.ifEmpty {
-            intent.clipData?.let { c -> (0 until c.itemCount).mapNotNull { c.getItemAt(it).uri } }.orEmpty()
-        }
-        val allowed = items.distinct().filter {
-            it.scheme == "content" && it.authority != "$packageName.fileprovider" &&
-                checkUriPermission(it, Process.myPid(), Process.myUid(), Intent.FLAG_GRANT_READ_URI_PERMISSION) == 0
-        }
-        val ok = allowed.isNotEmpty() && runCatching { startTransfers(allowed) }.isSuccess
-        Toast.makeText(this, if (ok) "Preparando envío al PC" else "No se pudo acceder al archivo", Toast.LENGTH_SHORT).show()
+        // PROCESS_TEXT no debe reemplazar la selección en el editor de origen.
+        setResult(RESULT_CANCELED)
+        if (savedInstanceState != null) { finish(); return }
+        val ok = runCatching {
+            val (text, items) = intent.sharedSelection()
+            val allowed = items.filter {
+                it.scheme == "content" && it.authority?.substringAfterLast('@') != "$packageName.fileprovider" &&
+                    checkUriPermission(it, Process.myPid(), Process.myUid(), Intent.FLAG_GRANT_READ_URI_PERMISSION) == 0
+            }
+            require(if (text == null) allowed.isNotEmpty() else allowed.size == items.size)
+            startTransfers(allowed, text)
+        }.isSuccess
+        Toast.makeText(this, if (ok) "Preparando envío al PC" else "No se pudo acceder al contenido compartido", Toast.LENGTH_SHORT).show()
         finish()
     }
 }
@@ -100,9 +137,20 @@ class TransferService : Service() {
         val stop = PendingIntent.getService(this,0, Intent(this,TransferService::class.java).setAction("stop"),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         return NotificationCompat.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.stat_sys_upload)
-            .setContentTitle("Very Sticky Notes · Archivos").setContentText(message)
+            .setContentTitle("Very Sticky Notes · Transferencias").setContentText(message)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setOnlyAlertOnce(true)
             .setOngoing(true).setSilent(true).addAction(0,"Detener",stop).build()
+    }
+    private fun notifyInbox() {
+        val open = Intent(this, MainActivity::class.java).setAction(OPEN_INBOX)
+        val tap = PendingIntent.getActivity(this, INBOX_NOTICE, open,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val notice = NotificationCompat.Builder(this, CHANNEL)
+            .setSmallIcon(android.R.drawable.stat_notify_chat)
+            .setContentTitle("Very Sticky Notes").setContentText(NEW_MESSAGE)
+            .setContentIntent(tap).setAutoCancel(true).setOnlyAlertOnce(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setSilent(true).build()
+        notices.notify(INBOX_NOTICE, notice)
     }
     private fun update(msg: String) {
         if (stopped || lastNotice == msg) return
@@ -122,7 +170,11 @@ class TransferService : Service() {
         if (Build.VERSION.SDK_INT >= 26) notices.createNotificationChannel(
             NotificationChannel(CHANNEL,"Transferencias",NotificationManager.IMPORTANCE_LOW))
         startForeground(NOTICE,notification("Buscando el PC en la red local"))
-        clock.scheduleWithFixedDelay({ status()?.takeIf { it.isNotEmpty() }?.let { update(it) } },1,1,TimeUnit.SECONDS)
+        clock.scheduleWithFixedDelay({
+            status()?.takeIf { it.isNotEmpty() }?.let {
+                if (it == NEW_MESSAGE) notifyInbox() else update(it)
+            }
+        }, 1, 1, TimeUnit.SECONDS)
     }
     override fun onStartCommand(intent: Intent?,flags:Int,startId:Int):Int {
         if (intent?.action=="stop") {
@@ -131,10 +183,23 @@ class TransferService : Service() {
             return START_NOT_STICKY
         }
         val clips=intent?.clipData
-        if (clips!=null) staging.incrementAndGet()
+        val text=intent?.getStringExtra(Intent.EXTRA_TEXT)
+        val action=intent?.action
+        if (clips!=null || text!=null) staging.incrementAndGet()
         worker.execute {
-            if (clips == null) {
-                if (nextPoll == null) poll()
+            if (clips == null && text == null) {
+                if (action == "exportShared") {
+                    runCatching { awake { deliver() } }
+                        .onSuccess { update("Adjunto guardado") }
+                        .onFailure { update("No se pudo guardar. Revisa la carpeta y el espacio.") }
+                    if (nextPoll == null) stopSelfResult(startId)
+                    return@execute
+                }
+                if (action == "sendShared") {
+                    nextPoll?.cancel(false)
+                    waitingNotice = false
+                    poll()
+                } else if (nextPoll == null) poll()
                 return@execute
             }
             try {
@@ -146,17 +211,22 @@ class TransferService : Service() {
                 waitingNotice = false
                 var errors = 0
                 awake {
-                    for (i in 0 until clips.itemCount) {
-                        runCatching {
-                            val uri = requireNotNull(clips.getItemAt(i).uri)
-                            val doc = if (DocumentsContract.isTreeUri(uri)) DocumentFile.fromTreeUri(this,uri)
-                                else DocumentFile.fromSingleUri(this,uri)
-                            stage(requireNotNull(doc),"")
-                        }.onFailure { errors++ }
+                    if (text != null) {
+                        runCatching { stageMessage(text, clips) }.onFailure { errors++ }
+                    } else if (clips != null) {
+                        for (i in 0 until clips.itemCount) {
+                            runCatching {
+                                stage(document(clips, i), "") { file, name ->
+                                    check(exchange(base.path, file.path, name, 2) == 1)
+                                    update("En cola para el PC")
+                                }
+                            }.onFailure { errors++ }
+                        }
                     }
                 }
                 if (errors > 0) {
-                    uploadResult("No se pudieron preparar $errors elementos. Revisa el acceso y el espacio.")
+                    uploadResult(if (text != null) "No se pudo preparar el mensaje. Revisa los adjuntos y el espacio."
+                        else "No se pudieron preparar $errors elementos. Revisa el acceso y el espacio.")
                 }
                 failedCount += errors
             } finally { staging.decrementAndGet() }
@@ -171,13 +241,42 @@ class TransferService : Service() {
         try { action() } finally { if (lock.isHeld) lock.release() }
     }
 
+    private fun document(clips: ClipData, index: Int): DocumentFile {
+        val uri = requireNotNull(clips.getItemAt(index).uri)
+        return requireNotNull(if (uri.isSelectedTree()) DocumentFile.fromTreeUri(this, uri)
+                              else DocumentFile.fromSingleUri(this, uri))
+    }
+
+    // Una sola operación JNI para texto + adjuntos. Rust toma posesión del lote al aceptarlo.
+    private fun stageMessage(text: String, clips: ClipData?) {
+        val staged = mutableListOf<File>()
+        val attachments = JSONArray()
+        try {
+            if (clips != null) {
+                for (i in 0 until clips.itemCount) {
+                    val doc = document(clips, i)
+                    require(!doc.isDirectory)
+                    stage(doc, "") { file, name ->
+                        staged.add(file)
+                        attachments.put(JSONObject().put("path", file.path).put("name", name))
+                    }
+                }
+            }
+            check(exchange(base.path, text, attachments.toString(), 3) == 1)
+        } catch (e: Exception) {
+            staged.forEach { it.delete() }
+            throw e
+        }
+        update("En cola para el PC")
+    }
+
     // Las autorizaciones de compartir caducan. Conservar una copia privada hasta el acuse.
-    private fun stage(doc: DocumentFile,prefix:String) {
+    private fun stage(doc: DocumentFile, prefix: String, ready: (File, String) -> Unit) {
         val part=(doc.name ?: "archivo").map { if (it in "\\/:*?\"<>|" || it.isISOControl()) '_' else it }.joinToString("").trimEnd(' ','.').ifEmpty { "archivo" }
         val name=prefix+part
         val children=if (doc.isDirectory) doc.listFiles() else emptyArray()
         if (children.isNotEmpty()) {
-            children.forEach { stage(it,"$name/") }
+            children.forEach { stage(it,"$name/", ready) }
             return
         }
         val file=File(File(root,"stage").apply { mkdirs() },UUID.randomUUID().toString())
@@ -186,8 +285,7 @@ class TransferService : Service() {
             else requireNotNull(contentResolver.openInputStream(doc.uri)).use { input ->
                 file.outputStream().use { output -> input.copyTo(output,524288); output.fd.sync() }
             }
-            check(exchange(base.path,file.path,name,2)==1)
-            update("En cola para el PC")
+            ready(file, name)
         } catch (e:Exception) { file.delete(); throw e }
     }
 
@@ -202,17 +300,16 @@ class TransferService : Service() {
                     uploadCount++
                     if (!queued) {
                         val partial = if (failedCount > 0) " · $failedCount sin preparar" else ""
-                        uploadResult(if (uploadCount == 1) "Archivo recibido en el PC$partial" else "$uploadCount archivos recibidos en el PC$partial")
+                        uploadResult(if (uploadCount == 1) "Envío recibido en el PC$partial" else "$uploadCount envíos recibidos en el PC$partial")
                         uploadCount = 0
                         waitingNotice = false
                     }
                 } else if (!waitingNotice && queued) {
                     waitingNotice = true
                     uploadResult(when (upload) {
-                        0 -> "Envío pendiente. Comprueba la vinculación y vuelve a compartir el archivo."
-                        -2 -> "Envío pendiente. Comprueba la vinculación con el PC."
+                        0, -2 -> "Envío pendiente. Comprueba la vinculación con el PC."
                         -3 -> "En cola. Abre la app del PC en la misma red Wi-Fi."
-                        -4 -> "En cola. Cierra la app del PC desde la bandeja con Salir y vuelve a abrirla."
+                        -4 -> "En cola. Comprueba que la app del PC esté actualizada."
                         else -> "Conexión interrumpida. Se reintentará el envío automáticamente."
                     })
                 }
@@ -251,6 +348,7 @@ class TransferService : Service() {
         for (file in inbox.walkBottomUp()) {
             if (file==inbox) continue
             val relative=file.relativeTo(inbox)
+            val mime=MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase()) ?: "application/octet-stream"
             if (tree!=null) {
                 var dir:DocumentFile=tree
                 val path=if (file.isDirectory) relative else relative.parentFile
@@ -259,14 +357,14 @@ class TransferService : Service() {
                     check(dir.isDirectory)
                 }
                 if (file.isFile) {
-                    val out=requireNotNull(dir.createFile("application/octet-stream",file.name))
+                    val out=requireNotNull(dir.createFile(mime,file.name))
                     try { copy(file,out.uri) } catch(e:Exception){out.delete();throw e}
                 }
             } else if (Build.VERSION.SDK_INT>=29) {
                 if (file.isFile) {
                     val values=ContentValues().apply {
                         put(MediaStore.MediaColumns.DISPLAY_NAME,file.name)
-                        put(MediaStore.MediaColumns.MIME_TYPE,"application/octet-stream")
+                        put(MediaStore.MediaColumns.MIME_TYPE,mime)
                         put(MediaStore.MediaColumns.RELATIVE_PATH,"Download/Very Sticky Notes/"+relative.parent.orEmpty())
                         put(MediaStore.MediaColumns.IS_PENDING,1)
                     }

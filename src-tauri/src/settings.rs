@@ -85,7 +85,7 @@ pub struct Settings {
     pub edge_badge: EdgeBadge,
     pub hide_fullscreen: bool,
     pub reminders: bool,
-    /// Atajo global de captura rápida (Ctrl+Shift+Espacio).
+    /// Atajos globales de captura rápida y envío de texto seleccionado.
     pub shortcut: bool,
     /// Apagado de fábrica: es lo único que consulta un servicio de internet.
     pub weather: bool,

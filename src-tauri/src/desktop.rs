@@ -10,6 +10,9 @@ use tauri_plugin_autostart::ManagerExt;
 use crate::edge;
 use crate::settings::{self, Settings, SettingsState};
 
+#[cfg(windows)]
+mod selection;
+
 /// Argumento con el que Windows abre la app al iniciar sesión.
 pub const AUTOSTART_ARG: &str = "--autostart";
 
@@ -101,6 +104,7 @@ fn create_edge_window(app: &AppHandle) -> tauri::Result<()> {
 /// Ícono en la bandeja: clic abre las notas; el menú permite ocultar la pestaña o salir.
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "Abrir notas", true, None::<&str>)?;
+    let inbox = MenuItem::with_id(app, "inbox", "Envíos", true, None::<&str>)?;
     let edge_item = MenuItem::with_id(app, "edge", "Mostrar u ocultar la pestaña del borde", true, None::<&str>)?;
     let settings_item = MenuItem::with_id(app, "settings", "Ajustes…", true, None::<&str>)?;
     let on = autostart_enabled(app);
@@ -108,13 +112,17 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         CheckMenuItem::with_id(app, "autostart", "Iniciar con Windows", on.is_some(), on.unwrap_or(false), None::<&str>)?;
     app.manage(AutostartItem(auto_item.clone()));
     let quit = MenuItem::with_id(app, "quit", "Salir", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &edge_item, &settings_item, &auto_item, &quit])?;
+    let menu = Menu::with_items(app, &[&open, &inbox, &edge_item, &settings_item, &auto_item, &quit])?;
     let mut tray = TrayIconBuilder::with_id("main")
         .tooltip("Very Sticky Notes")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, e| match e.id.as_ref() {
             "open" => edge::open_main(app),
+            "inbox" => {
+                edge::open_main(app);
+                let _ = app.emit_to("main", "open-inbox", ());
+            }
             "edge" => edge::toggle_user_hidden(app),
             "settings" => {
                 edge::open_main(app);
@@ -147,13 +155,26 @@ fn capture_shortcut() -> tauri_plugin_global_shortcut::Shortcut {
     Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::Space)
 }
 
-/// Atajo global de captura rápida. Si otro programa ya lo usa, la app sigue funcionando sin él.
+#[cfg(windows)]
+fn send_shortcut() -> tauri_plugin_global_shortcut::Shortcut {
+    use tauri_plugin_global_shortcut::{Code, Modifiers, Shortcut};
+    Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::Enter)
+}
+
+/// Cada atajo se registra por separado para tolerar conflictos con otras apps.
 fn register_shortcut(app: &AppHandle) {
     use tauri_plugin_global_shortcut::ShortcutState;
     let plugin = tauri_plugin_global_shortcut::Builder::new()
         .with_handler(move |app, sc, ev| {
-            if *sc == capture_shortcut() && ev.state() == ShortcutState::Pressed {
+            if ev.state() != ShortcutState::Pressed || !app.state::<SettingsState>().get().shortcut {
+                return;
+            }
+            if *sc == capture_shortcut() {
                 edge::capture(app);
+            }
+            #[cfg(windows)]
+            if *sc == send_shortcut() {
+                selection::send(app);
             }
         })
         .build();
@@ -166,4 +187,6 @@ fn set_shortcut(app: &AppHandle, on: bool) {
     use tauri_plugin_global_shortcut::GlobalShortcutExt;
     let shortcuts = app.global_shortcut();
     let _ = if on { shortcuts.register(capture_shortcut()) } else { shortcuts.unregister(capture_shortcut()) };
+    #[cfg(windows)]
+    let _ = if on { shortcuts.register(send_shortcut()) } else { shortcuts.unregister(send_shortcut()) };
 }

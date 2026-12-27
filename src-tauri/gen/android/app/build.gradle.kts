@@ -18,6 +18,7 @@ android {
     compileSdk = 37
     namespace = "dev.sebargith.verystickynotes"
     defaultConfig {
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         manifestPlaceholders["usesCleartextTraffic"] = "false"
         applicationId = "dev.sebargith.verystickynotes"
         minSdk = 24

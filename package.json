@@ -2,7 +2,7 @@
   "name": "very-sticky-notes",
   "private": true,
   "license": "GPL-3.0-or-later",
-  "version": "0.1.15",
+  "version": "0.1.16",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -10,7 +10,8 @@
     "test:edge": "node --test tests/edgeInteraction.test.mjs",
     "ejecutable": "tauri build --debug --no-bundle && powershell -NoProfile -ExecutionPolicy Bypass -File scripts/publicar-windows.ps1",
     "menu:windows": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/menu-windows.ps1",
-    "test": "node --test tests/edgeInteraction.test.mjs tests/compactNotes.test.mjs tests/dates.test.mjs tests/reminders.test.mjs tests/noteCopy.test.mjs tests/weather.test.mjs tests/richText.test.mjs tests/drop.test.mjs",
+    "menu:texto": "powershell -NoProfile -ExecutionPolicy Bypass -File windows-text/register.ps1",
+    "test": "node --test tests/edgeInteraction.test.mjs tests/compactNotes.test.mjs tests/dates.test.mjs tests/reminders.test.mjs tests/noteCopy.test.mjs tests/weather.test.mjs tests/richText.test.mjs tests/drop.test.mjs tests/shared.test.mjs windows-text/extension.test.mjs",
     "preview": "vite preview",
     "tauri": "tauri"
   },

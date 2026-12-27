@@ -84,6 +84,7 @@ export const SkyIcon: Record<Sky, ReactNode> = {
 };
 
 export const Icon = {
+  send: svg("send", <path d="M14.5 1.5 10.3 14l-3-5.4L2 5.8zM7.3 8.6l7.2-7.1" />),
   pc: svg("pc", <>
     <rect x="1.5" y="2" width="13" height="9" rx="1.5" {...tone} />
     <rect x="1.5" y="2" width="13" height="9" rx="1.5" />

@@ -146,8 +146,8 @@ export function SettingsPanel({ control, weather }: { control: SettingsControl; 
           {flag("reminders", "Avisos de las notas con hora")}
         </Row>
         {!isAndroid && (
-          <Row title="Captura rápida" hint="Ctrl + Shift + Espacio, desde cualquier programa">
-            {flag("shortcut", "Captura rápida")}
+          <Row title="Atajos globales" hint="Ctrl + Shift + Espacio para anotar. Ctrl + Alt + Enter para enviar el texto seleccionado al celular en programas compatibles.">
+            {flag("shortcut", "Atajos globales")}
           </Row>
         )}
       </section>

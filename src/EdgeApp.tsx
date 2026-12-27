@@ -13,6 +13,8 @@ import { importImage, useImageInput } from "./images";
 import { afterExit, EXIT_MS, useIndicator, useScrollStrip } from "./motion";
 import { useSettings } from "./settings";
 import { SettingsPanel } from "./SettingsPanel";
+import { SharedInbox } from "./SharedInbox";
+import { sendShared } from "./shared";
 import { notifyChanged, onChanged, onEvent } from "./sync";
 import { useWeather } from "./useWeather";
 import { daySummary, freshness } from "./weather";
@@ -241,6 +243,7 @@ export function EdgeApp() {
 
   const tabs = [
     { key: "recent", label: "Recientes" },
+    { key: "shared", label: "Envíos" },
     { key: "agenda", label: "Agenda" },
     { key: "pinned", label: "Fijadas" },
     ...sections.slice(0, 6).map((s) => ({ key: s.id, label: s.name })),
@@ -276,7 +279,7 @@ export function EdgeApp() {
 
   /** Abre la ventana grande; con una nota, la deja abierta en ella. */
   const openBig = (id?: string) => {
-    void invoke("show_main", { noteId: id ?? null }).catch(() => {});
+    void invoke("show_main", { noteId: id ?? null, inbox: !id && inboxOpen }).catch(() => {});
     void collapse();
   };
 
@@ -348,7 +351,8 @@ export function EdgeApp() {
 
   const editing = editingId ? notes.find((n) => n.id === editingId) : undefined;
   // En la lista, pegar o soltar una imagen crea una nota con ella.
-  useImageInput((files) => void newNote(files), expanded && !showSettings && !editing);
+  const inboxOpen = tab === "shared" && query === null && !editing && !showSettings;
+  useImageInput((files) => void newNote(files), expanded && !showSettings && !editing && !inboxOpen);
 
   // Esc retrocede un paso cada vez; Ctrl+F busca, Ctrl+N crea y Ctrl+, abre los ajustes.
   useEffect(() => {
@@ -400,7 +404,14 @@ export function EdgeApp() {
       const payload = dropped(e.dataTransfer);
       await expand();
       const { items, text: value } = await payload;
-      if (send && items.length) {
+      if (send && value) {
+        await sendShared(value, items.map(item => item.file));
+        setShowSettings(false);
+        setEditingId(null);
+        setQuery(null);
+        setTab("shared");
+        setDropMessage("En cola para el celular");
+      } else if (send && items.length) {
         for (const item of items) await saveDrop(item, true);
         setDropMessage("En cola para el celular");
       } else {
@@ -483,7 +494,7 @@ export function EdgeApp() {
           <div className="epanel" ref={panelRef}>
             {drag && <div className="drop-zones">
               <div><b>Crear nota</b><small>{drag === "files" ? "Imágenes en la nota · otros archivos en este PC" : "Texto o enlace"}</small></div>
-              {drag === "files" && <div data-send-phone><b>Enviar a mi celular</b><small>Por la red local</small></div>}
+              <div data-send-phone><b>Enviar a mi celular</b><small>{drag === "files" ? "Por la red local" : "Guardar en Envíos"}</small></div>
             </div>}
             {dropMessage && <div className="drop-message" role="status">{dropMessage}</div>}
             <header className="ehead">
@@ -588,7 +599,7 @@ export function EdgeApp() {
                       }}
                     >
                       {t.label}
-                      {t.key !== "recent" && <small>{countOf(t.key)}</small>}
+                      {t.key !== "recent" && t.key !== "shared" && <small>{countOf(t.key)}</small>}
                     </button>
                   ))}
                 </nav>
@@ -605,6 +616,8 @@ export function EdgeApp() {
                   </div>
                   <SettingsPanel control={control} weather={weatherControl} />
                 </div>
+              ) : inboxOpen ? (
+                <SharedInbox onHolding={setHolding} />
               ) : editing ? (
                 <EdgeEditor
                   key={editing.id}

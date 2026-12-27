@@ -11,7 +11,7 @@ mod pc {
     use tauri::{AppHandle, Emitter, Manager, State};
     use tauri_plugin_notification::NotificationExt;
 
-    fn notify(app: &AppHandle, msg: &str) {
+    pub(crate) fn notify(app: &AppHandle, msg: &str) {
         if let Some(tray) = app.tray_by_id("main") {
             let _ = tray.set_tooltip(Some(format!("Very Sticky Notes · {msg}")));
         }
@@ -74,6 +74,10 @@ mod pc {
             .ok_or_else(|| "Vincula el celular antes de enviar archivos".into())
     }
     pub fn dispatch(app: &AppHandle, args: Vec<String>) -> bool {
+        if args.get(1).map(String::as_str) == Some("--inbox-queued") {
+            notify(app, "Texto en cola para el celular");
+            return true;
+        }
         if args.get(1).map(String::as_str) != Some("--send-phone") {
             return false;
         }

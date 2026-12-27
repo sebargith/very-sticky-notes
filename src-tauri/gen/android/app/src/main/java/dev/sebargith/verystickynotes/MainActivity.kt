@@ -1,12 +1,16 @@
 package dev.sebargith.verystickynotes
 
+import android.content.Intent
 import android.os.Bundle
 
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 class MainActivity : TauriActivity() {
+  private var inboxRequested = false
+
   override fun onCreate(savedInstanceState: Bundle?) {
+    inboxRequested = intent.action == OPEN_INBOX
     super.onCreate(savedInstanceState)
     // Android 15+ impone edge-to-edge. Reservar el área real incluso al rotar
     // o al abrir el teclado, sin sumar dos veces la barra de navegación.
@@ -27,6 +31,17 @@ class MainActivity : TauriActivity() {
     if (!hasLocalNetworkAccess()) requestPermissions(arrayOf("android.permission.ACCESS_LOCAL_NETWORK"), 412)
   }
 
+  override fun onNewIntent(intent: Intent) {
+    if (intent.action == OPEN_INBOX) inboxRequested = true
+    super.onNewIntent(intent)
+  }
+
+  fun takeInboxRequest(): Boolean {
+    val requested = inboxRequested
+    inboxRequested = false
+    return requested
+  }
+
   override fun onResume() {
     super.onResume()
     // Si Android bloqueó el inicio en segundo plano, reintentar al volver a la app.
@@ -36,6 +51,7 @@ class MainActivity : TauriActivity() {
   fun transferAction(action: String) {
     when(action) {
       "paired" -> resumeTransfers()
+      "sendShared", "exportShared" -> startTransfers(action = action)
       "enable" -> {
         transferPrefs().edit().putBoolean("enabled",true).apply()
         if (!hasLocalNetworkAccess()) requestPermissions(arrayOf("android.permission.ACCESS_LOCAL_NETWORK"), 412)

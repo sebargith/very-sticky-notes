@@ -15,6 +15,10 @@ mod sync;
 mod sync_service;
 mod update;
 mod transfers;
+mod shared;
+#[cfg(windows)]
+#[path = "../../windows-text/host.rs"]
+mod browser_text;
 
 use std::sync::Mutex;
 
@@ -137,6 +141,8 @@ fn export_calendar(app: tauri::AppHandle, content: String) -> std::result::Resul
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(windows)]
+    if browser_text::host_mode() { return; }
     #[cfg(mobile)]
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
@@ -195,6 +201,8 @@ pub fn run() {
         app.manage(AppState(Mutex::new(store)));
         #[cfg(desktop)]
         transfers::init(app.handle(), &dir);
+        #[cfg(target_os = "android")]
+        app.manage(sync::files::Queue::new(dir.join("transfers"), dir.join("transfers/in"), |_| {}));
         sync_service::init(app.handle(), &dir);
         reminders::init(app.handle());
         app.manage(settings::SettingsState::load(&dir));
@@ -212,6 +220,13 @@ pub fn run() {
     #[cfg(desktop)]
     let builder = builder.invoke_handler(tauri::generate_handler![
         desktop_update::update_state,
+        shared::shared_list,
+        shared::shared_chunk,
+        shared::shared_cancel,
+        shared::shared_send,
+        shared::shared_preview,
+        shared::shared_save,
+        shared::shared_delete,
         transfers::transfer_folder,
         transfers::set_transfer_folder,
         transfers::drop_chunk,
@@ -249,6 +264,13 @@ pub fn run() {
     #[cfg(target_os = "android")]
     let builder = builder.invoke_handler(tauri::generate_handler![
         update::android::transfer_settings,
+        shared::shared_list,
+        shared::shared_chunk,
+        shared::shared_cancel,
+        shared::shared_send,
+        shared::shared_preview,
+        shared::shared_save,
+        shared::shared_delete,
         update::android::update_check,
         update::android::update_install,
         settings::get_settings,

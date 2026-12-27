@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "version": "1.0.0",
+  "name": "Very Sticky Notes",
+  "description": "Envía el texto que selecciones en el navegador a tu celular con un clic derecho.",
+  "icons": { "32": "icon.png" },
+  "action": { "default_title": "Selecciona texto y haz clic derecho para enviarlo a tu celular." },
+  "permissions": ["contextMenus", "nativeMessaging"],
+  "background": { "service_worker": "menu.js" },
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAivh1ERlm1aRmp7L6QwhleG6qOn0zTdL6zgEj8VTP1oSx/Vm3oUTZAEMOjqs8RRP6GGloS1pfqK2WD44yWT4reo7FZS+66LEVUBStdQs256uduxZpKlNe3Nfom+byxH95j8tfH+KpjwIkQDOUtTJjPHzDM6bNXoHoRY1A/le802LzHQo0ogqOEjG4wVIkY6Oo6l+6ygSvm1LvFKR9Lye9fK8I/kCplUVtASjIlSyPnRIurW36uiDtCpnI8ppng5vyWJN9pAqlhrAmfucRN1/wi7I1YeH9s8O9lVdrCkYpr5bii6RxKHD+IzGgqfJf1g4OUBf2LqnKeFKPOsnpybexAwIDAQAB"
+}

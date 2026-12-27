@@ -2,6 +2,7 @@
 //! hasta recibir un acuse autenticado de escritura y verificación en el otro equipo.
 use super::*;
 use sha2::Digest;
+pub(crate) mod inbox;
 use std::{
     fs::{self, File, OpenOptions},
     time::Instant,
@@ -16,6 +17,8 @@ struct Offer {
     name: String,
     size: u64,
     directory: bool,
+    #[serde(default)]
+    shared: bool,
 }
 #[derive(Serialize, Deserialize)]
 struct Job {
@@ -119,12 +122,24 @@ impl Queue {
         } else if !m.is_file() {
             return Err(SyncError::Protocol);
         }
-        let id = crate::model::new_id();
+        self.queue_file(source, name, staged, v, crate::model::new_id(), false)
+    }
+    fn queue_file(
+        &self,
+        source: &Path,
+        name: String,
+        staged: bool,
+        v: &Vault,
+        id: String,
+        shared: bool,
+    ) -> Result<()> {
+        let m = fs::metadata(source)?;
         let offer = Offer {
             id: id.clone(),
             name,
             size: if m.is_dir() { 0 } else { m.len() },
             directory: m.is_dir(),
+            shared,
         };
         let job = Job {
             offer,
@@ -140,7 +155,7 @@ impl Queue {
         fs::rename(tmp, out.join(format!("{id}.job")))?;
         Ok(())
     }
-    fn send_one(&self, ch: &mut Channel, v: &Vault) -> Result<bool> {
+    fn send_one(&self, ch: &mut Channel, v: &Vault, supports_inbox: bool) -> Result<bool> {
         let out = self.root.join("out");
         fs::create_dir_all(&out)?;
         let mut entries = fs::read_dir(&out)?.collect::<std::io::Result<Vec<_>>>()?;
@@ -154,7 +169,7 @@ impl Queue {
             let Ok(job) = serde_json::from_slice::<Job>(&fs::read(&path)?) else {
                 continue;
             };
-            if job.binding != key {
+            if job.binding != key || (job.offer.shared && !supports_inbox) {
                 continue;
             }
             let offer = &job.offer;
@@ -225,18 +240,21 @@ impl Queue {
         Ok(false)
     }
 
-    fn receive_one(&self, ch: &mut Channel) -> Result<bool> {
+    fn receive_one(&self, ch: &mut Channel, v: &Vault, supports_inbox: bool) -> Result<bool> {
         let bytes = ch.recv()?;
         if bytes.is_empty() {
             return Ok(false);
         }
         let o: Offer = serde_json::from_slice(&bytes).map_err(|_| SyncError::Protocol)?;
-        if !valid(&o.name)
-            || uuid::Uuid::parse_str(&o.id)
-                .map(|x| x.to_string())
-                .ok()
-                .as_ref()
-                != Some(&o.id)
+        if (if o.shared {
+            !supports_inbox || o.directory || !o.name.is_empty()
+        } else {
+            !valid(&o.name)
+        }) || uuid::Uuid::parse_str(&o.id)
+            .map(|x| x.to_string())
+            .ok()
+            .as_ref()
+            != Some(&o.id)
             || (o.directory && o.size != 0)
         {
             return Err(SyncError::Protocol);
@@ -248,7 +266,11 @@ impl Queue {
             ch.send(b"done")?;
             return Ok(true);
         }
-        let base = self.destination.lock().unwrap().clone();
+        let base = if o.shared {
+            self.root.join("shared")
+        } else {
+            self.destination.lock().unwrap().clone()
+        };
         fs::create_dir_all(&base)?;
         let mut parent = base.clone();
         let mut parts = o.name.split('/').peekable();
@@ -296,32 +318,38 @@ impl Queue {
         }
         f.sync_all()?;
         drop(f);
-        if !o.directory {
+        if o.shared {
+            inbox::receive(&base, &tmp, &o.id, v)?;
+        } else if !o.directory {
             let target = base.join(&o.name);
             publish(&tmp, &target, &o.id)?;
         }
         write_new(&receipt, b"")?;
         let _ = fs::remove_file(tmp);
         ch.send(b"done")?;
-        (self.report)("Recepción completada");
+        (self.report)(if o.shared {
+            "Nuevo mensaje en Envíos"
+        } else {
+            "Recepción completada"
+        });
         Ok(true)
     }
 }
 
 // Publica solo archivos completos. El temporal en destino también admite otras unidades.
 #[cfg(target_os = "android")]
-fn publish(tmp: &Path, target: &Path, _id: &str) -> Result<()> {
+fn publish(tmp: &Path, target: &Path, _id: &str) -> Result<PathBuf> {
     // El buzón es privado y solo lo escribe el único trabajador del servicio.
     // SELinux no permite crear enlaces duros en todos los dispositivos.
     if target.try_exists()? {
         return Err(SyncError::Protocol);
     }
     fs::rename(tmp, target)?;
-    Ok(())
+    Ok(target.into())
 }
 
 #[cfg(not(target_os = "android"))]
-fn publish(tmp: &Path, target: &Path, id: &str) -> Result<()> {
+fn publish(tmp: &Path, target: &Path, id: &str) -> Result<PathBuf> {
     let stage = target.with_file_name(format!(".vsn-{id}-{}.partial", crate::model::new_id()));
     if fs::hard_link(tmp, &stage).is_err() {
         let mut out = OpenOptions::new()
@@ -365,7 +393,7 @@ fn publish(tmp: &Path, target: &Path, id: &str) -> Result<()> {
         match result {
             Ok(()) => {
                 let _ = fs::remove_file(&stage);
-                return Ok(());
+                return Ok(dest);
             }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(e) => {
@@ -405,6 +433,16 @@ impl Meter {
 }
 
 pub fn client(addr: SocketAddr, v: &Vault, q: &Queue, upload: bool) -> Result<bool> {
+    exchange_version(addr, v, q, upload, true)
+}
+
+fn exchange_version(
+    addr: SocketAddr,
+    v: &Vault,
+    q: &Queue,
+    upload: bool,
+    inbox: bool,
+) -> Result<bool> {
     let mut s = TcpStream::connect_timeout(&addr, Duration::from_secs(3))?;
     configure(&s)?;
     let a: [u8; 32] = rand::random();
@@ -415,14 +453,21 @@ pub fn client(addr: SocketAddr, v: &Vault, q: &Queue, upload: bool) -> Result<bo
     }
     let (c, d) = session_keys(&v.key_bytes()?, &[&a[..], &b].concat(), LABEL);
     let mut ch = Channel::new(s, c, d, true);
-    ch.send(&[upload as u8])?;
-    if ch.recv()? != b"ready" {
+    let mode = [upload as u8, 1];
+    ch.send(if inbox { &mode } else { &mode[..1] })?;
+    let ready = ch.recv()?;
+    if inbox && ready == b"ready" {
+        // Un PC anterior solo entiende [dirección] y cierra tras el saludo.
+        drop(ch);
+        return exchange_version(addr, v, q, upload, false);
+    }
+    if (inbox && ready != b"ready-inbox") || (!inbox && ready != b"ready") {
         return Err(SyncError::Protocol);
     }
     if upload {
-        q.send_one(&mut ch, v)
+        q.send_one(&mut ch, v, inbox)
     } else {
-        q.receive_one(&mut ch)
+        q.receive_one(&mut ch, v, inbox)
     }
 }
 pub(super) fn serve(mut s: TcpStream, first: &[u8], v: &Vault, q: &Queue) -> Result<()> {
@@ -436,10 +481,11 @@ pub(super) fn serve(mut s: TcpStream, first: &[u8], v: &Vault, q: &Queue) -> Res
     let mut ch = Channel::new(s, c, d, false);
     let mode = ch.recv()?;
     let _guard = q.busy.try_lock().map_err(|_| SyncError::Protocol)?;
-    ch.send(b"ready")?;
+    let inbox = matches!(mode.as_slice(), [0 | 1, 1]);
+    ch.send(if inbox { b"ready-inbox" } else { b"ready" })?;
     let result = match mode.as_slice() {
-        [1] => q.receive_one(&mut ch),
-        [0] => q.send_one(&mut ch, v),
+        [1] | [1, 1] => q.receive_one(&mut ch, v, inbox),
+        [0] | [0, 1] => q.send_one(&mut ch, v, inbox),
         _ => return Err(SyncError::Protocol),
     };
     if result.is_err() {
@@ -524,7 +570,9 @@ mod tests {
         let source = phone.root.join("imagen");
         let bytes = include_bytes!("../../icons/icon.png");
         fs::write(&source, bytes).unwrap();
-        phone.enqueue(&source, "imagen.png".into(), true, &v).unwrap();
+        phone
+            .enqueue(&source, "imagen.png".into(), true, &v)
+            .unwrap();
 
         // Un PC anterior a las transferencias cierra la conexión al leer VSN1F.
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -570,6 +618,129 @@ mod tests {
             fs::read(phone.root.join("in/b")).unwrap(),
             b"contenido de prueba"
         );
+        fs::remove_dir_all(&pc.root).unwrap();
+        fs::remove_dir_all(&phone.root).unwrap();
+    }
+    #[test]
+    fn envios_privados_funcionan_en_ambos_sentidos_con_y_sin_adjuntos() {
+        use inbox::{Bundle, Source};
+        for upload in [true, false] {
+            let (pc, phone, mut v) = pair();
+            v.peer_name = Some("pareja".into());
+            let (src, dst) = if upload { (&phone, &pc) } else { (&pc, &phone) };
+            let text = "  fragmento ficticio ñ\n😀\t<&>  ";
+            let stage = src.root.join("stage");
+            fs::create_dir(&stage).unwrap();
+            let img = include_bytes!("../../icons/icon.png");
+            let data = vec![123; BLOCK * 2 + 7];
+            let cases = [
+                ("imagen con ñ.png", img.as_slice()),
+                ("vacío.dat", &[]),
+                ("otro.bin", data.as_slice()),
+            ];
+            let mut files = Vec::new();
+            for (name, bytes) in cases {
+                let path = stage.join(crate::model::new_id());
+                fs::write(&path, bytes).unwrap();
+                files.push(serde_json::json!({"path":path,"name":name}));
+            }
+            crate::shared::android_send(
+                src,
+                &v,
+                text.into(),
+                &serde_json::to_string(&files).unwrap(),
+            )
+            .unwrap();
+            assert!(fs::read_dir(&stage).unwrap().next().is_none());
+            let sent = inbox::list(&src.root, &v).unwrap().remove(0);
+            assert!(sent.sent && sent.pending);
+            let id = sent.id;
+            assert!(inbox::delete(&src.root, &id, &v).is_err());
+            let packet = fs::read(src.root.join(format!("shared/{id}.sent"))).unwrap();
+            for needle in [b"fragmento ficticio".as_slice(), b"otro.bin", &img[..32]] {
+                assert!(!packet.windows(needle.len()).any(|w| w == needle));
+            }
+            fs::write(dst.root.join(format!("{id}.part")), &packet[..BLOCK + 19]).unwrap();
+            assert!(exchange(pc.clone(), &phone, &v, upload, true).is_err());
+            assert!(inbox::list(&dst.root, &v).unwrap().is_empty());
+            assert!(exchange(pc.clone(), &phone, &v, upload, false).unwrap());
+            assert!(!dst.root.join("in").exists());
+            assert!(!inbox::list(&src.root, &v).unwrap()[0].pending);
+            let received = inbox::list(&dst.root, &v).unwrap().remove(0);
+            assert!(!received.sent && !received.pending);
+            assert!(received.message.text == text && received.id == id);
+            assert!(
+                inbox::list(&dst.root, &Vault::new("distinto"))
+                    .unwrap()
+                    .is_empty()
+            );
+            let mut bundle = Bundle::open(&dst.root, &id, &v).unwrap();
+            for (index, (name, bytes)) in cases.into_iter().enumerate().rev() {
+                let mut out = vec![];
+                bundle.extract(index, &mut out).unwrap();
+                assert!(out == bytes && bundle.message.files[index].name == name);
+            }
+            assert!(bundle.extract(3, &mut vec![]).is_err());
+            let path = bundle.save(dst, 2).unwrap();
+            assert!(fs::read(&path).unwrap() == data);
+            assert_ne!(bundle.save(dst, 2).unwrap(), path);
+            drop(bundle);
+            let mut damaged = packet;
+            *damaged.last_mut().unwrap() ^= 1;
+            fs::write(dst.root.join(format!("shared/{id}.received")), damaged).unwrap();
+            assert!(
+                Bundle::open(&dst.root, &id, &v)
+                    .unwrap()
+                    .extract(2, &mut vec![])
+                    .is_err()
+            );
+            inbox::delete(&dst.root, &id, &v).unwrap();
+            assert!(inbox::list(&dst.root, &v).unwrap().is_empty());
+            assert_eq!(inbox::list(&src.root, &v).unwrap().len(), 1);
+            assert!(inbox::send(src, &v, " ".into(), &[]).is_err());
+            assert!(
+                inbox::send(
+                    src,
+                    &v,
+                    text.into(),
+                    &[Source {
+                        path,
+                        name: "../otro.bin".into()
+                    }]
+                )
+                .is_err()
+            );
+            assert!(inbox::delete(&src.root, "../id", &v).is_err());
+            inbox::send(src, &v, text.into(), &[]).unwrap();
+            assert!(exchange(pc.clone(), &phone, &v, upload, false).unwrap());
+            assert!(inbox::list(&dst.root, &v).unwrap()[0].message.text == text);
+            assert!(!exchange(pc.clone(), &phone, &v, upload, false).unwrap());
+            fs::remove_dir_all(&pc.root).unwrap();
+            fs::remove_dir_all(&phone.root).unwrap();
+        }
+    }
+    #[test]
+    fn cliente_anterior_solo_recibe_archivos_ordinarios() {
+        let (pc, phone, mut v) = pair();
+        v.peer_name = Some("pareja".into());
+        inbox::send(&pc, &v, "texto de prueba".into(), &[]).unwrap();
+        let path = pc.root.join("original");
+        fs::write(&path, b"datos").unwrap();
+        pc.enqueue(&path, "ejemplo.bin".into(), false, &v).unwrap();
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = l.local_addr().unwrap();
+        let server = v.clone();
+        let q = pc.clone();
+        let h = std::thread::spawn(move || {
+            let (mut s, _) = l.accept().unwrap();
+            let first = read_frame(&mut s).unwrap();
+            serve(s, &first, &server, &q).unwrap();
+        });
+        assert!(exchange_version(addr, &v, &phone, false, false).unwrap());
+        h.join().unwrap();
+        assert!(phone.root.join("in/ejemplo.bin").is_file());
+        assert!(inbox::list(&pc.root, &v).unwrap()[0].pending);
+        assert!(inbox::list(&phone.root, &v).unwrap().is_empty());
         fs::remove_dir_all(&pc.root).unwrap();
         fs::remove_dir_all(&phone.root).unwrap();
     }

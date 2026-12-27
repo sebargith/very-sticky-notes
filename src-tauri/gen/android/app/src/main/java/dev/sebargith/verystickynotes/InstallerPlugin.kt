@@ -84,7 +84,14 @@ class InstallerPlugin(private val activity: Activity) : Plugin(activity) {
     activity.runOnUiThread {
       try {
         val main = activity as MainActivity
-        main.transferAction(invoke.getArgs().getString("action"))
+        val action = invoke.getArgs().getString("action")
+        if (action == "takeInboxRequest") {
+          val result = app.tauri.plugin.JSObject()
+          result.put("openInbox", main.takeInboxRequest())
+          invoke.resolve(result)
+          return@runOnUiThread
+        }
+        main.transferAction(action)
         val prefs = main.transferPrefs()
         val result = app.tauri.plugin.JSObject()
         result.put("enabled", main.receiveEnabled())

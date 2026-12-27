@@ -5,6 +5,7 @@ import { CompactNoteGrid } from "./CompactNoteGrid";
 import { noteInCompactTab, notesForCompactTab } from "./compactNotes";
 import { Icon } from "./icons";
 import { SyncPanel } from "./SyncPanel";
+import { SharedInbox } from "./SharedInbox";
 import { useIndicator, useScrollStrip } from "./motion";
 
 interface Props {
@@ -24,6 +25,7 @@ export function RecentNotes({ notes, sections, tab, text, onText, onTab, onOpenN
   const [busy, setBusy] = useState(false);
   const tabs = [
     { key: "recent", label: "Recientes" },
+    { key: "shared", label: "Envíos" },
     { key: "agenda", label: "Agenda" },
     { key: "pinned", label: "Fijadas" },
     ...sections.map((section) => ({ key: section.id, label: section.name })),
@@ -61,13 +63,14 @@ export function RecentNotes({ notes, sections, tab, text, onText, onTab, onOpenN
               onClick={() => onTab(item.key)}
             >
               {item.label}
-              {item.key !== "recent" && <small>{notes.filter((note) => noteInCompactTab(note, item.key)).length}</small>}
+              {item.key !== "recent" && item.key !== "shared" && <small>{notes.filter((note) => noteInCompactTab(note, item.key)).length}</small>}
             </button>
           ))}
         </nav>
       </div>
       <div className="page">
         <SyncPanel home />
+        {current.key === "shared" ? <SharedInbox /> : <>
         <CompactNoteGrid key={current.key} notes={notesForCompactTab(notes, current.key)} sections={sections} onOpenNote={onOpenNote} />
         <form className="cap" onSubmit={(event) => { event.preventDefault(); void capture(); }}>
           <input
@@ -81,6 +84,7 @@ export function RecentNotes({ notes, sections, tab, text, onText, onTab, onOpenN
             {Icon.plus}
           </button>
         </form>
+        </>}
       </div>
     </section>
   );

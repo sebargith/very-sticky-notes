@@ -4,6 +4,7 @@ import App from "./App";
 import { reportUpdateState } from "./desktopUpdate";
 import { EdgeApp } from "./EdgeApp";
 import { FloatApp } from "./FloatApp";
+import { ShareSelection } from "./ShareSelection";
 import "./App.css";
 import "./motion.css";
 
@@ -22,5 +23,8 @@ for (const type of ["dragover", "drop"] as const) {
 
 reportUpdateState();
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
-  <React.StrictMode>{floating ? <FloatApp id={floating} /> : isEdge ? <EdgeApp /> : <App />}</React.StrictMode>,
+  <React.StrictMode>
+    {floating ? <FloatApp id={floating} /> : isEdge ? <EdgeApp /> : <App />}
+    <ShareSelection />
+  </React.StrictMode>,
 );

@@ -167,9 +167,11 @@ pub fn edge_activity(app: AppHandle, bounds: PanelBounds) -> Result<EdgeActivity
 
 /// Muestra la ventana principal y le pide que abra una nota.
 #[tauri::command]
-pub fn show_main(app: AppHandle, note_id: Option<String>) {
+pub fn show_main(app: AppHandle, note_id: Option<String>, inbox: Option<bool>) {
     open_main(&app);
-    if let Some(id) = note_id {
+    if inbox == Some(true) {
+        let _ = app.emit_to("main", "open-inbox", ());
+    } else if let Some(id) = note_id {
         let _ = app.emit_to("main", "open-note", id);
     }
 }

@@ -12,6 +12,7 @@ import { copyForDay } from "./noteCopy";
 import { NoteEditor } from "./NoteEditor";
 import { plain } from "./richText";
 import { RecentNotes } from "./RecentNotes";
+import { SharedInbox } from "./SharedInbox";
 import { useSettings } from "./settings";
 import { useWeather } from "./useWeather";
 import { SettingsPanel } from "./SettingsPanel";
@@ -20,7 +21,7 @@ import { Trash } from "./Trash";
 import { notifyChanged, onChanged, onEvent } from "./sync";
 import { isAndroid, UpdateBanner } from "./UpdateBanner";
 
-type Tab = "notas" | "calendario" | "papelera";
+type Tab = "notas" | "calendario" | "papelera" | "envios";
 type View = "foco" | "bandas" | "recientes";
 
 const inSection = (n: Note, f: SecFilter) =>
@@ -107,6 +108,33 @@ export default function App() {
   );
 
   useEffect(() => onEvent("open-settings", () => setShowSettings(true)), []);
+  const openInbox = useCallback(() => {
+    setShowSettings(false);
+    setSearching(false);
+    setDrawer(false);
+    if (isAndroid) {
+      setTab("notas");
+      setView("recientes");
+      setRecentTab("shared");
+      setSecFilter({ kind: "all" });
+    } else setTab("envios");
+  }, []);
+  useEffect(() => onEvent("open-inbox", openInbox), [openInbox]);
+  useEffect(() => {
+    if (!isAndroid) return;
+    const check = () => {
+      if (document.hidden) return;
+      void invoke<{ openInbox: boolean }>("transfer_settings", { action: "takeInboxRequest" })
+        .then(reply => { if (reply.openInbox) openInbox(); }).catch(() => {});
+    };
+    check();
+    window.addEventListener("focus", check);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      window.removeEventListener("focus", check);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [openInbox]);
   // El diálogo nativo se encarga del foco, de Esc y de dejar lo demás inactivo.
   useEffect(() => {
     const d = settingsRef.current;
@@ -310,6 +338,10 @@ export default function App() {
         void newNote();
       } else if (e.ctrlKey && !e.altKey && !e.shiftKey && k === "k") {
         e.preventDefault();
+        if (tab === "envios") {
+          document.querySelector<HTMLInputElement>(".shared-inbox input[type=search]")?.focus();
+          return;
+        }
         if (isAndroid) setSearching(true);
         searchRef.current?.focus();
         searchRef.current?.select();
@@ -324,7 +356,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [newNote, visible, selected]);
+  }, [newNote, visible, selected, tab]);
 
   return (
     <div className={`app${isAndroid ? " mobile" : ""}${drawer ? " drawer" : ""}`}>
@@ -348,6 +380,10 @@ export default function App() {
             {isAndroid && view === "foco" && tab === "notas" ? Icon.back : Icon.notes}
             <span className="notes-label">{isAndroid && view === "foco" && tab === "notas" ? "Volver" : "Notas"}</span> <b key={notes.length}>{notes.length}</b>
           </button>
+          {!isAndroid && <button className={`tab cs icon-tab${tab === "envios" ? " on" : ""}`}
+            onClick={openInbox} title="Envíos entre dispositivos" aria-label="Envíos">
+            {Icon.send}<span className="lbl">Envíos</span>
+          </button>}
           <button
             className={`tab cs icon-tab${tab === "calendario" ? " on" : ""}`}
             onClick={() => setTab("calendario")}
@@ -381,11 +417,11 @@ export default function App() {
         {isAndroid && <button className="phone-search" aria-label={searching ? "Cerrar búsqueda" : "Buscar notas"}
           onClick={() => {
             if (searching) setQuery("");
-            else if (tab !== "notas" || view !== "recientes") showRecents();
+            else if (tab !== "notas" || view !== "recientes" || recentTab === "shared") showRecents();
             setDrawer(false);
             setSearching(!searching);
           }}>{searching ? Icon.back : Icon.search}</button>}
-        <label className="search cs">
+        {tab !== "envios" && <label className="search cs">
           {Icon.search}
           <input
             ref={searchRef}
@@ -395,7 +431,7 @@ export default function App() {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
-        </label>
+        </label>}
         <button className="gear cs" onClick={() => setShowSettings(true)} title="Ajustes (Ctrl+,)" aria-label="Ajustes">
           {Icon.gear}
         </button>
@@ -470,7 +506,9 @@ export default function App() {
         )}
 
         <div className="view" key={tab === "notas" ? `notas-${view}` : tab}>
-        {tab === "papelera" ? (
+        {tab === "envios" ? (
+          <section className="recent-view"><div className="page"><SharedInbox /></div></section>
+        ) : tab === "papelera" ? (
           <Trash notes={trash} onChanged={reloadAndNotify} onError={onError} />
         ) : tab === "calendario" ? (
           <Calendar
