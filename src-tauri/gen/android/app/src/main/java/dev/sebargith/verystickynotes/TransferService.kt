@@ -18,6 +18,21 @@ private const val CHANNEL = "vsn_files"
 private const val NOTICE = 47823
 fun Context.transferPrefs() = getSharedPreferences("transfers", Context.MODE_PRIVATE)
 
+// Las versiones anteriores solo escribían «false» al detener o desactivar explícitamente.
+fun Context.receiveEnabled() = transferPrefs().getBoolean("enabled", true)
+private val Context.transferBase: File
+    get() = if (BuildConfig.DEBUG) File(dataDir, "dev") else dataDir
+
+fun Context.hasLocalNetworkAccess() = Build.VERSION.SDK_INT < 37 ||
+    checkSelfPermission("android.permission.ACCESS_LOCAL_NETWORK") == android.content.pm.PackageManager.PERMISSION_GRANTED
+
+// También se ejecuta sin Activity al actualizar o reiniciar. La validación del vínculo
+// queda en Rust. No se mantiene un servicio en espera si todavía no hay PC.
+fun Context.resumeTransfers() {
+    if (!receiveEnabled() || !hasLocalNetworkAccess()) return
+    if (TransferService.isPaired(transferBase.path)) startTransfers()
+}
+
 fun Context.startTransfers(items: List<Uri> = emptyList()) {
     val request = Intent(this, TransferService::class.java)
     if (items.isNotEmpty()) {
@@ -31,7 +46,7 @@ fun Context.startTransfers(items: List<Uri> = emptyList()) {
 
 class TransferBoot : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (context.transferPrefs().getBoolean("enabled", false)) runCatching { context.startTransfers() }
+        runCatching { context.resumeTransfers() }
     }
 }
 
@@ -60,12 +75,13 @@ class ShareToPc : Activity() {
 class TransferService : Service() {
     companion object {
         init { System.loadLibrary("very_sticky_notes_lib") }
+        @JvmStatic external fun isPaired(base: String): Boolean
     }
     private external fun exchange(base: String, source: String, name: String, mode: Int): Int
     private external fun status(): String?
     private val worker = Executors.newSingleThreadScheduledExecutor()
     private val clock = Executors.newSingleThreadScheduledExecutor()
-    private val base by lazy { if (BuildConfig.DEBUG) File(dataDir,"dev") else dataDir }
+    private val base by lazy { transferBase }
     private val root by lazy { File(base,"transfers") }
     private val notices by lazy { getSystemService(NotificationManager::class.java) }
     private var pending = false
@@ -156,7 +172,7 @@ class TransferService : Service() {
             awake {
                 deliver()
                 val upload=exchange(base.path,"","",1)
-                val enabled=transferPrefs().getBoolean("enabled",false)
+                val enabled=receiveEnabled()
                 val download=if (upload>=0 && enabled) exchange(base.path,"","",0) else minOf(upload,0)
                 if (download>0) deliver()
                 if (upload>0 || download>0) {

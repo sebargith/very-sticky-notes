@@ -386,6 +386,10 @@ pub mod phone {
         .await
         .map_err(|e| e.to_string())??;
         poke(&app, true);
+        // El vínculo ya está guardado. Si Android no admite el inicio ahora,
+        // la Activity lo reintentará sin obligar a repetir la vinculación.
+        #[cfg(target_os = "android")]
+        let _ = crate::update::android::transfer_settings(app, "paired".into()).await;
         Ok(())
     }
 }

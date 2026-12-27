@@ -3,12 +3,27 @@ use crate::sync::{self, Vault, files::Queue};
 use jni::{
     JNIEnv,
     objects::{JObject, JString},
-    sys::{jint, jstring},
+    sys::{jboolean, jint, jstring},
 };
 use std::{net::SocketAddr, path::PathBuf, sync::Mutex};
 
 static PC: Mutex<Option<SocketAddr>> = Mutex::new(None);
 static STATUS: Mutex<String> = Mutex::new(String::new());
+
+/// El receptor de arranque no tiene el estado de Tauri. Usa la misma validación
+/// que la sincronización y solo devuelve un booleano a Android.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_sebargith_verystickynotes_TransferService_isPaired(
+    mut env: JNIEnv,
+    _class: jni::objects::JClass,
+    base: JString,
+) -> jboolean {
+    let Ok(base) = env.get_string(&base) else {
+        return 0;
+    };
+    let dir = PathBuf::from(String::from(base));
+    matches!(Vault::load(&sync::vault_path(&dir)), Ok(Some(v)) if v.peer_name.is_some()) as jboolean
+}
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_sebargith_verystickynotes_TransferService_status(

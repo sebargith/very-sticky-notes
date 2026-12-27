@@ -24,21 +24,22 @@ class MainActivity : TauriActivity() {
       WindowInsetsCompat.CONSUMED
     }
     ViewCompat.requestApplyInsets(content)
-    if (android.os.Build.VERSION.SDK_INT >= 37 && checkSelfPermission("android.permission.ACCESS_LOCAL_NETWORK") != 0)
-      requestPermissions(arrayOf("android.permission.ACCESS_LOCAL_NETWORK"), 412)
-    if (transferPrefs().getBoolean("enabled", false)) startTransfers()
+    if (!hasLocalNetworkAccess()) requestPermissions(arrayOf("android.permission.ACCESS_LOCAL_NETWORK"), 412)
+  }
+
+  override fun onResume() {
+    super.onResume()
+    // Si Android bloqueó el inicio en segundo plano, reintentar al volver a la app.
+    runCatching { resumeTransfers() }
   }
 
   fun transferAction(action: String) {
     when(action) {
+      "paired" -> resumeTransfers()
       "enable" -> {
-        val permissions = mutableListOf<String>()
-        if (android.os.Build.VERSION.SDK_INT >= 33) permissions.add("android.permission.POST_NOTIFICATIONS")
-        if (android.os.Build.VERSION.SDK_INT >= 37) permissions.add("android.permission.ACCESS_LOCAL_NETWORK")
-        val missing = permissions.filter { checkSelfPermission(it) != 0 }
-        if (missing.isNotEmpty()) requestPermissions(missing.toTypedArray(), 413)
         transferPrefs().edit().putBoolean("enabled",true).apply()
-        startTransfers()
+        if (!hasLocalNetworkAccess()) requestPermissions(arrayOf("android.permission.ACCESS_LOCAL_NETWORK"), 412)
+        else resumeTransfers()
       }
       "disable" -> {
         transferPrefs().edit().putBoolean("enabled",false).apply()

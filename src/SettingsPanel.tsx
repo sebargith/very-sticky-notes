@@ -164,7 +164,7 @@ export function SettingsPanel({ control, weather }: { control: SettingsControl; 
 
 function TransferSettings() {
   const [folder, setFolder] = useState("");
-  const [enabled, setEnabled] = useState(false);
+  const [enabled, setEnabled] = useState<boolean | null>(null);
   const [message, setMessage] = useState("");
   const mobile = async (action: string) => {
     try {
@@ -191,8 +191,10 @@ function TransferSettings() {
   return <section className="transfer-settings">
     <h4>Transferencias locales</h4>
     {isAndroid ? <>
-      <Row title="Recibir automáticamente" hint="Mantiene una notificación activa para recibir del PC con la pantalla bloqueada.">
-        <Switch label="Recibir automáticamente" on={enabled} onChange={on => void mobile(on ? "enable" : "disable")} />
+      <Row title="Recepción de archivos" hint={enabled === false ? "En pausa. Tus notas se siguen sincronizando." : "Automática al vincular tu PC, incluso con la pantalla bloqueada."}>
+        {enabled !== null && <button className="link" onClick={() => void mobile(enabled ? "disable" : "enable")}>
+          {enabled ? "Pausar" : "Reanudar"}
+        </button>}
       </Row>
       <Row title="Guardar en" hint={folder}>
         <button className="link" onClick={() => void mobile("folder")}>Cambiar</button>

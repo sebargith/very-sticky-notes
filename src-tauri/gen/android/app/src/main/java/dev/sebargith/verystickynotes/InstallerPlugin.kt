@@ -87,7 +87,7 @@ class InstallerPlugin(private val activity: Activity) : Plugin(activity) {
         main.transferAction(invoke.getArgs().getString("action"))
         val prefs = main.transferPrefs()
         val result = app.tauri.plugin.JSObject()
-        result.put("enabled", prefs.getBoolean("enabled", false))
+        result.put("enabled", main.receiveEnabled())
         result.put("folder", prefs.getString("folder", null)?.let { android.net.Uri.parse(it).lastPathSegment } ?: "Descargas / Very Sticky Notes")
         invoke.resolve(result)
       } catch (_: Exception) { invoke.reject("No se pudo configurar la transferencia") }
