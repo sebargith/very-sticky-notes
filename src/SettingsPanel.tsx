@@ -1,4 +1,6 @@
 import { getVersion } from "@tauri-apps/api/app";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { useEffect, useState, type ReactNode } from "react";
 import { Icon } from "./icons";
 import type { Settings, SettingsControl } from "./settings";
@@ -150,10 +152,63 @@ export function SettingsPanel({ control, weather }: { control: SettingsControl; 
         )}
       </section>
 
+      <TransferSettings />
       <p className="set-foot">
         {Icon.lock(true)}
         Tus notas se quedan en tus dispositivos.{version && ` Versión ${version}`}
       </p>
     </div>
   );
+}
+
+function TransferSettings() {
+  const [folder, setFolder] = useState("");
+  const [enabled, setEnabled] = useState(false);
+  const [message, setMessage] = useState("");
+  const mobile = async (action: string) => {
+    try {
+      const result = await invoke<{folder:string;enabled:boolean}>("transfer_settings", { action });
+      setFolder(result.folder);
+      setEnabled(result.enabled);
+    } catch { setMessage("No se pudo acceder a la configuración."); }
+  };
+  useEffect(() => {
+    if (isAndroid) {
+      const reload = () => void mobile("status");
+      reload();
+      window.addEventListener("focus", reload);
+      document.addEventListener("visibilitychange", reload);
+      return () => {
+        window.removeEventListener("focus", reload);
+        document.removeEventListener("visibilitychange", reload);
+      };
+    }
+    void invoke<string>("transfer_folder").then(setFolder, () => {});
+    const off = listen<string>("file-progress", e => setMessage(e.payload));
+    return () => { void off.then(stop => stop()); };
+  }, []);
+  return <section className="transfer-settings">
+    <h4>Transferencias locales</h4>
+    {isAndroid ? <>
+      <Row title="Recibir automáticamente" hint="Mantiene una notificación activa para recibir del PC con la pantalla bloqueada.">
+        <Switch label="Recibir automáticamente" on={enabled} onChange={on => void mobile(on ? "enable" : "disable")} />
+      </Row>
+      <Row title="Guardar en" hint={folder}>
+        <button className="link" onClick={() => void mobile("folder")}>Cambiar</button>
+      </Row>
+      <Row title="Enviar al PC" hint="También puedes usar Compartir desde otras aplicaciones.">
+        <button className="link" onClick={() => void mobile("sendFolder")}>Elegir carpeta</button>
+      </Row>
+    </> : <>
+      <Row title="Archivos del celular" hint="Para enviar archivos, usa «Enviar a mi celular» en el Explorador o suéltalos sobre la pestaña.">{null}</Row>
+      <form onSubmit={e => {
+        e.preventDefault();
+        void invoke("set_transfer_folder", { folder }).then(() => setMessage("Carpeta guardada"), err => setMessage(String(err)));
+      }}>
+        <input aria-label="Carpeta de destino" value={folder} onChange={e => setFolder(e.target.value)} />
+        <button className="link">Guardar</button>
+      </form>
+    </>}
+    {message && <small role="status">{message}</small>}
+  </section>;
 }

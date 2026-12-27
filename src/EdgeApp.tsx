@@ -6,6 +6,7 @@ import { CompactNoteGrid } from "./CompactNoteGrid";
 import { noteInCompactTab, notesForCompactTab, pendingToday } from "./compactNotes";
 import { EdgeEditor } from "./EdgeEditor";
 import { shouldCollapse } from "./edgeInteraction";
+import { dropped, saveDrop } from "./drop";
 import { Icon, SkyIcon } from "./icons";
 import { importImage, useImageInput } from "./images";
 import { afterExit, EXIT_MS, useIndicator, useScrollStrip } from "./motion";
@@ -30,6 +31,10 @@ interface EdgeActivity {
 /** Pestaña del borde: lengüeta plegada que se despliega al pasar el mouse. */
 export function EdgeApp() {
   const [expanded, setExpanded] = useState(false);
+  const [drag, setDrag] = useState<"files" | "text" | null>(null);
+  const [dropMessage, setDropMessage] = useState("");
+  const dragTimer = useRef<number>(0);
+  const dropTimer = useRef<number>(0);
   const [pinned, setPinned] = useState(false);
   const [tab, setTab] = useState<string>("recent");
   const [notes, setNotes] = useState<Note[]>([]);
@@ -378,6 +383,50 @@ export function EdgeApp() {
     return () => window.removeEventListener("keydown", onKey);
   });
 
+  const onDrop = async (e: React.DragEvent) => {
+    if (editing && !drag) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const send = !!(e.target as Element).closest("[data-send-phone]");
+    setDrag(null);
+    window.clearTimeout(dragTimer.current);
+    window.clearTimeout(dropTimer.current);
+    setHolding(true);
+    setDropMessage("Preparando…");
+    try {
+      const payload = dropped(e.dataTransfer);
+      await expand();
+      const { items, text: value } = await payload;
+      if (send && items.length) {
+        for (const item of items) await saveDrop(item, true);
+        setDropMessage("En cola para el celular");
+      } else {
+        const images = [];
+        const lines = [];
+        for (const item of items) {
+          if (item.file.type.startsWith("image/")) images.push(await importImage(item.file));
+          else lines.push(await saveDrop(item, false));
+        }
+        if (!items.length && !value) throw new Error();
+        const section = sections.some(s => s.id === tab) ? tab : null;
+        const note = await api.createNote(section);
+        const saved = await api.saveNote({ ...note, images, text: items.length ? lines.join("\n") : value,
+          pinned: tab === "pinned", date: tab === "agenda" ? todayKey() : null });
+        notifyChanged("edge");
+        setNotes(ns => sortNotes([saved, ...ns.filter(n => n.id !== saved.id)]));
+        setQuery(null);
+        setShowSettings(false);
+        setEditingId(saved.id);
+        setDropMessage(lines.length ? "Archivos guardados en este PC" : "");
+      }
+    } catch (error) {
+      setDropMessage(typeof error === "string" ? error : "No se pudo completar. Vuelve a soltar el elemento.");
+    } finally {
+      setHolding(false);
+      dropTimer.current = window.setTimeout(() => setDropMessage(""), 5000);
+    }
+  };
+
   const age = weather ? freshness(weather, Date.now()) : "expired";
   const weatherAt = weather ? new Date(weather.at).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }) : "";
   const weatherToday = weather?.days[today];
@@ -387,6 +436,18 @@ export function EdgeApp() {
   return (
     <div
       className={`edge-root at-${settings.edgePosition}`}
+      onDragOver={e => {
+        if (editing || !e.dataTransfer.types.some(t => ["Files","text/plain","text/uri-list"].includes(t))) return;
+        e.preventDefault();
+        e.stopPropagation();
+        e.dataTransfer.dropEffect = "copy";
+        lastNearAt.current = performance.now();
+        setDrag(e.dataTransfer.types.includes("Files") ? "files" : "text");
+        window.clearTimeout(dragTimer.current);
+        dragTimer.current = window.setTimeout(() => setDrag(null), 650);
+        void expand();
+      }}
+      onDrop={onDrop}
       onMouseEnter={onEnter}
       onMouseLeave={onLeave}
       onInputCapture={markInputActivity}
@@ -416,6 +477,11 @@ export function EdgeApp() {
       ) : (
         <div className={`epw hs${closing ? " closing" : ""}`}>
           <div className="epanel" ref={panelRef}>
+            {drag && <div className="drop-zones">
+              <div><b>Crear nota</b><small>{drag === "files" ? "Imágenes en la nota · otros archivos en este PC" : "Texto o enlace"}</small></div>
+              {drag === "files" && <div data-send-phone><b>Enviar a mi celular</b><small>Por la red local</small></div>}
+            </div>}
+            {dropMessage && <div className="drop-message" role="status">{dropMessage}</div>}
             <header className="ehead">
               {query === null ? (
                 <span className="edate">

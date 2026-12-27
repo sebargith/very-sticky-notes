@@ -12,6 +12,7 @@ mod store;
 mod sync;
 mod sync_service;
 mod update;
+mod transfers;
 
 use std::sync::Mutex;
 
@@ -143,7 +144,9 @@ pub fn run() {
     // bandeja) muestra la ventana que ya existe en vez de lanzar otra que choque con la primera.
     #[cfg(desktop)]
     let builder = tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| edge::open_main(app)))
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            if !transfers::dispatch(app, args) { edge::open_main(app) }
+        }))
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             Some(vec![desktop::AUTOSTART_ARG]),
@@ -183,6 +186,8 @@ pub fn run() {
         store.purge_trash(model::now_ms())?;
         store.purge_images(model::now_ms())?;
         app.manage(AppState(Mutex::new(store)));
+        #[cfg(desktop)]
+        transfers::init(app.handle(), &dir);
         sync_service::init(app.handle(), &dir);
         reminders::init(app.handle());
         app.manage(settings::SettingsState::load(&dir));
@@ -199,6 +204,10 @@ pub fn run() {
 
     #[cfg(desktop)]
     let builder = builder.invoke_handler(tauri::generate_handler![
+        transfers::transfer_folder,
+        transfers::set_transfer_folder,
+        transfers::drop_chunk,
+        transfers::finish_drop,
         edge::edge_set_expanded,
         edge::edge_activity,
         edge::show_main,
@@ -231,6 +240,7 @@ pub fn run() {
 
     #[cfg(target_os = "android")]
     let builder = builder.invoke_handler(tauri::generate_handler![
+        update::android::transfer_settings,
         update::android::update_check,
         update::android::update_install,
         settings::get_settings,

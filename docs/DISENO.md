@@ -80,6 +80,14 @@ Límites aceptados: el sistema operativo (Windows y Android) ve las notas descif
 - Modo **"ahorro"**: sincroniza al abrir la app y cada ~15 min (WorkManager).
 - El PC, siempre en la bandeja del sistema, actúa como punto de encuentro natural.
 
+### Transferencias de archivos por red local (0.1.11)
+
+- En Windows el ejecutable autónomo registra el verbo «Enviar a mi celular» para archivos y carpetas del usuario actual. En Windows 11 puede aparecer en «Mostrar más opciones». La segunda instancia entrega los argumentos a la primera. La pestaña acepta texto, URL, imágenes y archivos desde el WebView. Los archivos comunes soltados como nota se copian a Adjuntos en el PC y la nota conserva su ruta local.
+- En Android, activar «Recibir automáticamente» en Ajustes e indicar una carpeta si se desea. «Enviar a mi PC» acepta los URI de Compartir. Para un árbol entero usar «Elegir carpeta» en Ajustes. Las autorizaciones de Compartir son temporales, por eso el servicio copia primero a almacenamiento privado. Debe haber espacio para la copia y para la exportación. Desde Android 10 se usa Descargas por defecto, en versiones anteriores la carpeta de descargas de la app.
+- El servicio connectedDevice se inicia desde una acción visible, usa notificación persistente y reintenta al arrancar el sistema si se activó la recepción. Puede recibir con pantalla apagada si el sistema mantiene el servicio y la red disponibles. La detención forzada, el ahorro de energía y la falta de permisos pueden aplazar las copias. No requiere root. Este servicio transporta archivos independientemente de los ciclos de sincronización de notas.
+- Se reutilizan el descubrimiento UDP, TCP 47822 y el vínculo de la bóveda. VSN1F negocia sesiones independientes con HKDF y XChaCha20-Poly1305. Cada oferta tiene un UUID, ruta relativa, tamaño de 64 bits y tipo. Ambos extremos verifican el archivo completo con SHA-256, incluidos los bytes recuperados. La cola conserva trabajos hasta recibir el acuse de almacenamiento verificado. En Android la exportación desde el buzón privado a la carpeta elegida se reintenta por separado.
+- Los bloques son de 512 KiB. No se carga el archivo completo en memoria. En el Explorador se conserva la referencia al original mientras hay trabajo pendiente, por lo que debe seguir accesible y sin cambios. Se excluyen enlaces y rutas inseguras. La recepción evita sobrescribir archivos existentes. Un destino SAF debe permitir escritura y creación de subcarpetas para conservar la estructura.
+
 ### Recordatorios
 - Viajan como un dato de la nota. Cada dispositivo programa su notificación local; al marcar hecho en uno, el otro la cancela al sincronizar.
 - Ajuste: que suenen en todos los dispositivos, solo en el celular o solo en el PC.

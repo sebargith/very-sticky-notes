@@ -139,6 +139,15 @@ pub mod android {
 
     struct Installer(PluginHandle<Wry>);
 
+    #[tauri::command]
+    pub async fn transfer_settings(app: AppHandle, action:String) -> Result<serde_json::Value,String> {
+        let handle = app.state::<Installer>().0.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            handle.run_mobile_plugin::<serde_json::Value>("transfers", serde_json::json!({"action":action}))
+                .map_err(|_|"No se pudo configurar la transferencia".to_string())
+        }).await.map_err(|e|e.to_string())?
+    }
+
     pub fn installer_plugin() -> TauriPlugin<Wry> {
         Builder::new("vsn-installer")
             .setup(|app, api| {

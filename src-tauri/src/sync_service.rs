@@ -42,7 +42,7 @@ pub struct SyncState {
 }
 
 impl SyncState {
-    fn vault(&self) -> Option<Vault> {
+    pub(crate) fn vault(&self) -> Option<Vault> {
         self.vault.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
@@ -188,7 +188,8 @@ pub mod desktop {
         let st = app.state::<SyncState>();
         let Some(vault) = st.vault() else { return };
         let docs = &app.state::<AppState>().0;
-        match sync::serve_connection(stream, &vault, docs, &st.pair) {
+        match sync::serve_connection(stream, &vault, docs, &st.pair, Some(&app.state::<sync::files::Queue>())) {
+            Ok(Served::Files) => {}
             Ok(Served::Synced { changed }) => {
                 st.update(app, |s| {
                     s.state = "ok";

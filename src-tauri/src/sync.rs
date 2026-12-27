@@ -37,6 +37,7 @@ pub const SYNC_PORT: u16 = 47822;
 pub const DISCOVERY_PORT: u16 = crate::update::DISCOVERY_PORT;
 pub const DISCOVERY_ASK: &[u8] = b"VSN-SYNC?";
 pub const DISCOVERY_ANSWER: &str = "VSN-SYNC";
+pub mod files;
 const MAGIC_SYNC: &[u8] = b"VSN1S";
 const MAGIC_IMAGES: &[u8] = b"VSN1I";
 /// Imágenes por conexión en cada sentido; el resto va en la siguiente vuelta.
@@ -526,6 +527,7 @@ pub struct PairCode {
 pub enum Served {
     Synced { changed: bool },
     Paired { name: String },
+    Files,
 }
 
 pub fn serve_connection(
@@ -533,10 +535,15 @@ pub fn serve_connection(
     vault: &Vault,
     docs: &impl Docs,
     pair: &Mutex<Option<PairCode>>,
+    transfers: Option<&files::Queue>,
 ) -> Result<Served> {
     configure(&stream)?;
     let mut s = stream;
     let first = read_frame(&mut s)?;
+    if first.starts_with(files::MAGIC) {
+        files::serve(s, &first, vault, transfers.ok_or(SyncError::Protocol)?)?;
+        return Ok(Served::Files);
+    }
     if first.starts_with(MAGIC_SYNC) {
         return Ok(Served::Synced { changed: serve_sync(s, &first, vault, docs)? });
     }
@@ -716,7 +723,7 @@ mod tests {
         let addr = l.local_addr().unwrap();
         let h = std::thread::spawn(move || {
             let (s, _) = l.accept().unwrap();
-            serve_connection(s, &vault, &*docs, &pair)
+            serve_connection(s, &vault, &*docs, &pair, None)
         });
         (addr, h)
     }

@@ -23,7 +23,7 @@ pub fn setup(app: &AppHandle, data_dir: &Path) -> tauri::Result<()> {
     // Abierta a mano, muestra la ventana principal (que nace oculta para no parpadear), salvo
     // que el usuario prefiera abrir siempre solo la pestaña.
     let only_tab = app.state::<SettingsState>().get().start_in_tab;
-    if !only_tab && !std::env::args().any(|a| a == AUTOSTART_ARG) {
+    if !crate::transfers::dispatch(app, std::env::args().collect()) && !only_tab && !std::env::args().any(|a| a == AUTOSTART_ARG) {
         edge::open_main(app);
     }
     Ok(())

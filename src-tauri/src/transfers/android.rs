@@ -1,0 +1,71 @@
+//! Servicio independiente de Activity y WebView, con la misma identidad que las notas.
+use crate::sync::{self, Vault, files::Queue};
+use jni::{
+    JNIEnv,
+    objects::{JObject, JString},
+    sys::{jint, jstring},
+};
+use std::{net::SocketAddr, path::PathBuf, sync::Mutex};
+
+static PC: Mutex<Option<SocketAddr>> = Mutex::new(None);
+static STATUS: Mutex<String> = Mutex::new(String::new());
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_sebargith_verystickynotes_TransferService_status(
+    env: JNIEnv,
+    _this: JObject,
+) -> jstring {
+    let msg = std::mem::take(&mut *STATUS.lock().unwrap());
+    env.new_string(msg)
+        .map(|s| s.into_raw())
+        .unwrap_or(std::ptr::null_mut())
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_sebargith_verystickynotes_TransferService_exchange(
+    mut env: JNIEnv,
+    _this: JObject,
+    base: JString,
+    source: JString,
+    name: JString,
+    mode: jint,
+) -> jint {
+    let mut string = |s: &JString| env.get_string(s).ok().map(String::from);
+    let Some(dir) = string(&base).map(PathBuf::from) else {
+        return -1;
+    };
+    let Ok(Some(v)) = Vault::load(&sync::vault_path(&dir)) else {
+        return -2;
+    };
+    let root = dir.join("transfers");
+    let q = Queue::new(root.clone(), root.join("in"), |msg| {
+        *STATUS.lock().unwrap() = msg.into()
+    });
+    if mode == 2 {
+        let Some(path) = string(&source).map(PathBuf::from) else {
+            return -1;
+        };
+        let Some(name) = string(&name) else { return -1 };
+        return if path.parent() == Some(root.join("stage").as_path())
+            && q.enqueue(&path, name, true, &v).is_ok()
+        {
+            1
+        } else {
+            -1
+        };
+    }
+    let mut addr = PC.lock().unwrap();
+    let Some(pc) = (*addr).or_else(sync::discover) else {
+        return -3;
+    };
+    match sync::files::client(pc, &v, &q, mode == 1) {
+        Ok(sent) => {
+            *addr = Some(pc);
+            sent as i32
+        }
+        Err(_) => {
+            *addr = None;
+            -1
+        }
+    }
+}
