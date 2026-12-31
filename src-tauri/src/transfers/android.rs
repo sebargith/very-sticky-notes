@@ -58,6 +58,10 @@ pub extern "system" fn Java_dev_sebargith_verystickynotes_TransferService_exchan
         let mut last = STATUS.lock().unwrap();
         if *last != "Nuevo mensaje en Envíos" { *last = msg.into(); }
     });
+    if mode == 4 {
+        let Some(text) = string(&source) else { return -1 };
+        return if sync::files::inbox::send_android_share(&q, &v, text).is_ok() { 1 } else { -1 };
+    }
     if mode == 3 {
         let (Some(text), Some(json)) = (string(&source), string(&name)) else { return -1 };
         return if crate::shared::android_send(&q, &v, text, &json).is_ok() { 1 } else { -1 };

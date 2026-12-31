@@ -3,6 +3,7 @@
 use super::*;
 use sha2::Digest;
 pub(crate) mod inbox;
+mod media;
 use std::{
     fs::{self, File, OpenOptions},
     time::Instant,
@@ -33,6 +34,7 @@ pub struct Queue {
     pub root: PathBuf,
     pub destination: Mutex<PathBuf>,
     pub report: Box<dyn Fn(&str) + Send + Sync>,
+    open_media: Option<Box<dyn Fn(&tauri::Url) -> bool + Send + Sync>>,
     busy: Mutex<()>,
 }
 
@@ -97,8 +99,17 @@ impl Queue {
             root,
             destination: destination.into(),
             report: Box::new(report),
+            open_media: None,
             busy: Mutex::new(()),
         }
+    }
+    #[cfg(any(windows, test))]
+    pub fn with_media_opener(
+        mut self,
+        open: impl Fn(&tauri::Url) -> bool + Send + Sync + 'static,
+    ) -> Self {
+        self.open_media = Some(Box::new(open));
+        self
     }
     pub fn enqueue(&self, source: &Path, name: String, staged: bool, v: &Vault) -> Result<()> {
         if !valid(&name) || link(source)? {
@@ -318,20 +329,32 @@ impl Queue {
         }
         f.sync_all()?;
         drop(f);
-        if o.shared {
-            inbox::receive(&base, &tmp, &o.id, v)?;
-        } else if !o.directory {
-            let target = base.join(&o.name);
-            publish(&tmp, &target, &o.id)?;
-        }
+        let shared_text = if o.shared {
+            inbox::receive(&base, &tmp, &o.id, v)?
+        } else {
+            if !o.directory {
+                let target = base.join(&o.name);
+                publish(&tmp, &target, &o.id)?;
+            }
+            None
+        };
         write_new(&receipt, b"")?;
         let _ = fs::remove_file(tmp);
-        ch.send(b"done")?;
-        (self.report)(if o.shared {
+        // Solo el primer recibo abre el enlace. Perder el acuse no debe omitir
+        // la apertura ni repetirla al reintentar la entrega.
+        let ack = ch.send(b"done");
+        let opened = self.open_media.as_ref().and_then(|open| {
+            let url = media::from_share(shared_text.as_deref()?)?;
+            Some(open(&url))
+        });
+        (self.report)(if opened == Some(false) {
+            "No se pudo abrir el navegador. El enlace quedó guardado en Envíos."
+        } else if o.shared {
             "Nuevo mensaje en Envíos"
         } else {
             "Recepción completada"
         });
+        ack?;
         Ok(true)
     }
 }
@@ -621,6 +644,44 @@ mod tests {
         fs::remove_dir_all(&pc.root).unwrap();
         fs::remove_dir_all(&phone.root).unwrap();
     }
+    #[test]
+    fn solo_compartir_desde_android_abre_multimedia_una_vez_tras_entregar() {
+        let (pc, phone, mut v) = pair();
+        v.peer_name = Some("pareja".into());
+        let opened = Arc::new(Mutex::new(Vec::new()));
+        let capture = opened.clone();
+        let pc = Arc::new(Arc::into_inner(pc).unwrap().with_media_opener(move |url| {
+            capture.lock().unwrap().push(url.to_string());
+            true
+        }));
+        let url = "https://www.instagram.com/reel/Prueba123/?igsh=ejemplo";
+        let text = format!("Título inventado\n{url}");
+        inbox::send_android_share(&phone, &v, text.clone()).unwrap();
+        let id = inbox::list(&phone.root, &v).unwrap().remove(0).id;
+        let job = phone.root.join(format!("out/{id}.job"));
+        let queued = fs::read(&job).unwrap();
+        assert!(!queued.windows(url.len()).any(|s| s == url.as_bytes()));
+        assert!(exchange(pc.clone(), &phone, &v, true, true).is_err());
+        assert!(opened.lock().unwrap().is_empty());
+        assert!(exchange(pc.clone(), &phone, &v, true, false).unwrap());
+        assert_eq!(inbox::list(&pc.root, &v).unwrap()[0].message.text, text);
+        assert_eq!(*opened.lock().unwrap(), [url]);
+
+        // El emisor reintenta el mismo trabajo como si hubiera perdido el acuse.
+        fs::write(job, queued).unwrap();
+        assert!(exchange(pc.clone(), &phone, &v, true, false).unwrap());
+        assert_eq!(inbox::list(&pc.root, &v).unwrap().len(), 1);
+        // Mensaje normal con el mismo enlace (también ejercita la cabecera antigua).
+        inbox::send(&phone, &v, text, &[]).unwrap();
+        assert!(exchange(pc.clone(), &phone, &v, true, false).unwrap());
+        inbox::send_android_share(&phone, &v, "https://localhost/video.mp4".into()).unwrap();
+        assert!(exchange(pc.clone(), &phone, &v, true, false).unwrap());
+        assert_eq!(inbox::list(&pc.root, &v).unwrap().len(), 3);
+        assert_eq!(*opened.lock().unwrap(), [url]);
+        fs::remove_dir_all(&phone.root).unwrap();
+        fs::remove_dir_all(&pc.root).unwrap();
+    }
+
     #[test]
     fn envios_privados_funcionan_en_ambos_sentidos_con_y_sin_adjuntos() {
         use inbox::{Bundle, Source};

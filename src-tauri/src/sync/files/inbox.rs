@@ -20,6 +20,9 @@ pub struct Message {
     pub text: String,
     pub created: i64,
     pub files: Vec<Attachment>,
+    // Solo en la cabecera autenticada, jamás en el nombre ni la cola.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    android_share: bool,
 }
 
 #[derive(Serialize)]
@@ -79,6 +82,21 @@ impl Message {
 }
 
 pub fn send(q: &Queue, v: &Vault, text: String, sources: &[Source]) -> Result<()> {
+    send_bundle(q, v, text, sources, false)
+}
+
+#[cfg(any(target_os = "android", test))]
+pub fn send_android_share(q: &Queue, v: &Vault, text: String) -> Result<()> {
+    send_bundle(q, v, text, &[], true)
+}
+
+fn send_bundle(
+    q: &Queue,
+    v: &Vault,
+    text: String,
+    sources: &[Source],
+    android_share: bool,
+) -> Result<()> {
     if v.peer_name.is_none() || (sources.is_empty() && text.trim().is_empty()) {
         return Err(SyncError::Protocol);
     }
@@ -97,6 +115,7 @@ pub fn send(q: &Queue, v: &Vault, text: String, sources: &[Source]) -> Result<()
         text,
         created: crate::model::now_ms(),
         files,
+        android_share,
     };
     let (_, end) = msg.layout(msg.files.len())?;
     let id = crate::model::new_id();
@@ -310,12 +329,13 @@ pub fn delete(root: &Path, id: &str, v: &Vault) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn receive(dir: &Path, tmp: &Path, id: &str, v: &Vault) -> Result<()> {
+pub(super) fn receive(dir: &Path, tmp: &Path, id: &str, v: &Vault) -> Result<Option<String>> {
     let target = dir.join(format!("{id}.received"));
     // El SHA-256 del paquete entero ya se verificó antes de publicar.
-    Bundle::read(tmp, id, v)?;
-    if !target.try_exists()? {
-        fs::rename(tmp, target)?;
+    let msg = Bundle::read(tmp, id, v)?.message;
+    if target.try_exists()? {
+        return Ok(None);
     }
-    Ok(())
+    fs::rename(tmp, target)?;
+    Ok((msg.android_share && msg.files.is_empty()).then_some(msg.text))
 }

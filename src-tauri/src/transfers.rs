@@ -38,7 +38,12 @@ mod pc {
                     .join("Very Sticky Notes")
             });
         let handle = app.clone();
-        app.manage(Queue::new(root, dest, move |s| notify(&handle, s)));
+        let queue = Queue::new(root, dest, move |s| notify(&handle, s));
+        #[cfg(windows)]
+        let queue = queue.with_media_opener(|url| {
+            tauri_plugin_opener::open_url(url.as_str(), None::<&str>).is_ok()
+        });
+        app.manage(queue);
         #[cfg(all(windows, not(dev)))]
         std::thread::spawn(move || {
             use std::os::windows::process::CommandExt;

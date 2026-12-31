@@ -20,6 +20,7 @@ class SharedSelectionTest {
             putExtra(Intent.EXTRA_STREAM, photo)
         }
         check(source.sharedSelection() == SharedSelection(sample, emptyList()))
+        check(!source.sharedSelection().isWebShare(source.action))
     }
 
     @Test fun browserPreviewIsNotAnAttachment() {
@@ -30,6 +31,8 @@ class SharedSelectionTest {
             clipData = ClipData.newRawUri("vista previa", photo)
         }
         check(source.sharedSelection() == SharedSelection(url, emptyList()))
+        check(source.sharedSelection().isWebShare(source.action))
+        check(!source.sharedSelection().isWebShare(Intent.ACTION_SEND_MULTIPLE))
     }
 
     @Test fun imageWithCaption() {
@@ -40,6 +43,7 @@ class SharedSelectionTest {
             clipData = ClipData.newRawUri("foto", photo)
         }
         check(source.sharedSelection() == SharedSelection("Pie de foto", listOf(photo)))
+        check(!source.sharedSelection().isWebShare(source.action))
     }
 
     @Test fun multipleStreamsAndTextKeepOrder() {

@@ -57,7 +57,11 @@ class TransferBoot : BroadcastReceiver() {
     }
 }
 
-internal data class SharedSelection(val text: String?, val files: List<Uri>)
+internal data class SharedSelection(val text: String?, val files: List<Uri>) {
+    // Solo «Compartir» individual permite abrir multimedia. Seleccionar texto
+    // en un editor o enviar un archivo con pie de foto nunca abre el navegador.
+    fun isWebShare(action: String?) = action == Intent.ACTION_SEND && text != null && files.isEmpty()
+}
 
 // Una URI /tree/…/document/… selecciona un solo documento, nunca su árbol padre.
 internal fun Uri.isSelectedTree() = DocumentsContract.isTreeUri(this) && pathSegments.size == 2
@@ -95,15 +99,16 @@ class ShareToPc : Activity() {
         setResult(RESULT_CANCELED)
         if (savedInstanceState != null) { finish(); return }
         val ok = runCatching {
-            val (text, items) = intent.sharedSelection()
+            val selection = intent.sharedSelection()
+            val (text, items) = selection
             val allowed = items.filter {
                 it.scheme == "content" && it.authority?.substringAfterLast('@') != "$packageName.fileprovider" &&
                     checkUriPermission(it, Process.myPid(), Process.myUid(), Intent.FLAG_GRANT_READ_URI_PERMISSION) == 0
             }
             require(if (text == null) allowed.isNotEmpty() else allowed.size == items.size)
-            startTransfers(allowed, text)
+            startTransfers(allowed, text, Intent.ACTION_SEND.takeIf { selection.isWebShare(intent.action) })
         }.isSuccess
-        Toast.makeText(this, if (ok) "Preparando envío al PC" else "No se pudo acceder al contenido compartido", Toast.LENGTH_SHORT).show()
+        if (!ok) Toast.makeText(this, "No se pudo acceder al contenido compartido", Toast.LENGTH_SHORT).show()
         finish()
     }
 }
@@ -124,9 +129,7 @@ class TransferService : Service() {
     // Solo el ejecutor de trabajo programa sondeos. Un envío nuevo adelanta el siguiente.
     private var nextPoll: java.util.concurrent.ScheduledFuture<*>? = null
     private val main = Handler(Looper.getMainLooper())
-    private var waitingNotice = false
-    private var uploadCount = 0
-    private var failedCount = 0
+    private val uploads = UploadFeedback()
     private val staging = java.util.concurrent.atomic.AtomicInteger()
     private var lastNotice = ""
     private var completedAt = 0L
@@ -171,7 +174,8 @@ class TransferService : Service() {
             NotificationChannel(CHANNEL,"Transferencias",NotificationManager.IMPORTANCE_LOW))
         startForeground(NOTICE,notification("Buscando el PC en la red local"))
         clock.scheduleWithFixedDelay({
-            status()?.takeIf { it.isNotEmpty() }?.let {
+            // El aviso de Rust es por archivo. poll() confirma el lote sin duplicarlo.
+            status()?.takeIf { it.isNotEmpty() && it != "Envío completado" }?.let {
                 if (it == NEW_MESSAGE) notifyInbox() else update(it)
             }
         }, 1, 1, TimeUnit.SECONDS)
@@ -197,7 +201,7 @@ class TransferService : Service() {
                 }
                 if (action == "sendShared") {
                     nextPoll?.cancel(false)
-                    waitingNotice = false
+                    uploads.newRequest()
                     poll()
                 } else if (nextPoll == null) poll()
                 return@execute
@@ -208,27 +212,35 @@ class TransferService : Service() {
                     stopSelfResult(startId)
                     return@execute
                 }
-                waitingNotice = false
                 var errors = 0
+                var prepared = false
                 awake {
                     if (text != null) {
-                        runCatching { stageMessage(text, clips) }.onFailure { errors++ }
+                        runCatching {
+                            if (action == Intent.ACTION_SEND && clips == null) {
+                                check(exchange(base.path, text, "", 4) == 1)
+                                update("En cola para el PC")
+                            } else stageMessage(text, clips)
+                            prepared = true
+                        }.onFailure { errors++ }
                     } else if (clips != null) {
                         for (i in 0 until clips.itemCount) {
                             runCatching {
                                 stage(document(clips, i), "") { file, name ->
                                     check(exchange(base.path, file.path, name, 2) == 1)
+                                    prepared = true
                                     update("En cola para el PC")
                                 }
                             }.onFailure { errors++ }
                         }
                     }
                 }
-                if (errors > 0) {
+                if (prepared) {
+                    uploads.newRequest(errors)
+                } else if (errors > 0) {
                     uploadResult(if (text != null) "No se pudo preparar el mensaje. Revisa los adjuntos y el espacio."
                         else "No se pudieron preparar $errors elementos. Revisa el acceso y el espacio.")
                 }
-                failedCount += errors
             } finally { staging.decrementAndGet() }
             nextPoll?.cancel(false)
             poll()
@@ -296,24 +308,7 @@ class TransferService : Service() {
             awake {
                 val upload=exchange(base.path,"","",1)
                 val queued = hasUploads()
-                if (upload > 0) {
-                    uploadCount++
-                    if (!queued) {
-                        val partial = if (failedCount > 0) " · $failedCount sin preparar" else ""
-                        uploadResult(if (uploadCount == 1) "Envío recibido en el PC$partial" else "$uploadCount envíos recibidos en el PC$partial")
-                        uploadCount = 0
-                        waitingNotice = false
-                    }
-                } else if (!waitingNotice && queued) {
-                    waitingNotice = true
-                    uploadResult(when (upload) {
-                        0, -2 -> "Envío pendiente. Comprueba la vinculación con el PC."
-                        -3 -> "En cola. Abre la app del PC en la misma red Wi-Fi."
-                        -4 -> "En cola. Comprueba que la app del PC esté actualizada."
-                        else -> "Conexión interrumpida. Se reintentará el envío automáticamente."
-                    })
-                }
-                if (!queued) failedCount = 0
+                uploads.afterExchange(upload, queued)?.let(::uploadResult)
                 deliver()
                 val enabled=receiveEnabled()
                 val download=if (upload>=0 && enabled) exchange(base.path,"","",0) else minOf(upload,0)
